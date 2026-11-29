@@ -85,6 +85,54 @@ Offline utility tests cover these mappings using synthetic messages. They do
 not establish hardware behavior or compatibility with an older checkpoint's
 controller semantics.
 
+## Go2 handstand course testing
+
+The policy-specific entry point is
+[`go2handstand.py`](go2_deploy/custom_implementation/go2handstand.py).
+`CustomDeployConfig` declares the observation order and sizes. The three
+template hooks initialize per-controller buffers, consume timestamped telemetry
+on each control cycle, and return the channels from a single observation
+snapshot.
+
+| Observation, in policy order | Length | Value |
+| --- | ---: | --- |
+| `projected_gravity` | 3 | Unit gravity vector in the body frame |
+| `base_ang_vel` | 3 | Calibrated body-frame gyro |
+| `dof_pos_obs` | 12 | Joint positions relative to the bundle's nominal pose |
+| `dof_vel` | 12 | Joint velocities divided by the per-joint speed limits |
+| `handstand_previous_target` | 12 | Last successfully published target relative to nominal, divided by 2 |
+| `handstand_elapsed` | 1 | Elapsed policy steps times 0.02 seconds, divided by 8 seconds |
+| `handstand_com` | 4 | Estimated center-of-mass height divided by 0.6 and three world-frame velocity components |
+
+The hook returns all 47 channels with observation scales of 1.0. The policy
+uses no joystick velocity inputs. It outputs 12 joint position offsets in
+FL/FR/RL/RR order, with hip, thigh, and calf per leg. The runner multiplies
+the offsets by 2 radians per unit, adds the checkpoint's nominal pose, and
+applies joint and per-cycle slew limits before reordering for Unitree. The
+policy runs at 50 Hz with EMA disabled and fixed Kp 60 and Kd 3. Successful
+publication advances the phase and updates the previous-target observation.
+
+Export the complete hybrid controller with the pinned release checkpoint and
+matching trajectory:
+
+```bash
+uv run --frozen python go2_deploy/custom_implementation/go2handstand.py \
+  --checkpoint /path/to/capture_checkpoint.pt \
+  --reference /path/to/trajectory.npz \
+  --export-bundle /path/to/new_handstand_bundle
+```
+
+Use the deployment runner from this branch. It loads the bundle for task
+`go2handstand`, supplies timestamped LowState samples, bounds outgoing targets,
+and reports publication results back to the policy. On the remote, B enters
+the intermediate hold and A requests policy activation. X is emergency stop
+and Y requests shutdown.
+
+The generated calibration is for model preflight. Physical activation requires
+staff-confirmed calibration via `GO2_HANDSTAND_CALIBRATION`. Confirm IMU alignment
+and timing, initial height, foot-force calibration, motor limits, and recovery
+on the test robot before enabling the policy.
+
 ## Deployment
 
 If anything goes wrong, the emergency stop on the wireless controller is X or the enter key in the terminal.
