@@ -250,9 +250,7 @@ def test_vertical_com_velocity_is_free_but_horizontal_is_not():
         moving = _reward_task(com_vel=direction)._reward_com_vel_xy()
         # Isotropic in the horizontal plane: stepping is equally wrong in any
         # direction, unlike the offset and momentum terms.
-        assert moving.item() == pytest.approx(
-            math.exp(-4.0) - 0.2 * math.log1p(1.0), rel=1e-5
-        )
+        assert moving.item() == pytest.approx(math.exp(-4.0) - 0.2, rel=1e-5)
 
 
 def test_tolerances_are_anisotropic_and_not_transposed():
@@ -369,19 +367,14 @@ def test_yaw_tolerance_bites_at_the_rate_the_policy_actually_turns():
     assert 0.3 < scores[1] < 0.75, "the typical wobble must cost something real"
     assert scores[2] < 0.3, "the tail must be clearly bad"
 
-    # A tolerance this tight means early training runs far out on the tail --
-    # 0.0129 is e = 6.45 -- which is exactly where a clamp at e = 3 would hand
-    # the policy a constant. On the shared logarithmic tail it still sees a
-    # slope, so the term can teach from the noisy regime rather than only
-    # scoring it.
-    tolerance = Go2StandCfg.reward_settings.yaw_momentum_tolerance
-    error = 0.0129 / tolerance
+    # Early training runs far out -- 0.0129 is e = 6.45 -- and on the linear
+    # tail that is past the clamp, so the term is a constant there. Accepted
+    # for yaw specifically: it is a RATE, and a recovering robot brings it
+    # back through the clamp within a step or two. The quantities that can
+    # PARK past the clamp (foot drift, trunk attitude) use the logarithmic
+    # tail instead -- see Go2Stand._shaped.
     noisy = _reward_task(momentum=(0.0, 0.0, 0.0129))._reward_balance_yaw()
-    assert noisy.item() == pytest.approx(
-        math.exp(-4 * error**2) - 0.2 * math.log1p(error), abs=1e-6
-    )
-    worse = _reward_task(momentum=(0.0, 0.0, 0.0258))._reward_balance_yaw()
-    assert worse.item() < noisy.item() - 0.1, "the tail must still push at e = 6"
+    assert noisy.item() == pytest.approx(math.exp(-4 * 6.45**2) - 0.6, abs=1e-6)
 
 
 def test_drift_gradient_survives_many_tolerances_of_displacement():
@@ -420,31 +413,41 @@ def test_dense_rewards_are_bounded_below_so_falling_beats_nothing():
         com_vel=(100.0, 0.0, 0.0),
         gravity=(-1.0, 0.0, 0.0),  # fully inverted: the largest chord there is
     )
-    # One shaping function, so one floor: the e = 40 guard of the logarithmic
-    # tail, reached here by every unbounded term at once.
-    floor = math.exp(-4 * 40.0**2) - 0.2 * math.log1p(40.0)
+    # TWO shaping functions, so two floors. Most terms take the linear tail
+    # and bottom at its e = 3 clamp; the two that can PARK past that clamp
+    # keep the logarithmic one and bottom lower.
+    linear_floor = math.exp(-4 * 3.0**2) - 0.6
+    log_floor = math.exp(-4 * 40.0**2) - 0.2 * math.log1p(40.0)
+    assert log_floor < linear_floor, "the reaching tail must bottom lower"
+
     unbounded = (
         "balance_momentum",
         "balance_offset",
         "com_height",
         "com_vel_xy",
         "balance_yaw",
-        "front_feet_drift",
     )
     for name in unbounded:
         assert getattr(far, f"_reward_{name}")().item() == pytest.approx(
-            floor, abs=1e-6
+            linear_floor, abs=1e-6
         )
 
-    # balance_attitude is the exception and has its OWN floor: its argument is
-    # a chord on the unit sphere, so it cannot exceed 2.0 however badly the
-    # robot is oriented, and it bottoms well above the e = 40 guard.
+    # front_feet_drift accumulates against a latched anchor, so it reaches
+    # the logarithmic guard itself.
+    assert far._reward_front_feet_drift().item() == pytest.approx(log_floor, abs=1e-6)
+
+    # balance_attitude also takes the reaching tail -- its termination sits
+    # well past the linear clamp -- but it can never get as far, because its
+    # argument is a chord on the unit sphere and so cannot exceed 2.0.
     worst_chord = 2.0 / Go2StandCfg.reward_settings.attitude_tolerance
     attitude_floor = math.exp(-4 * worst_chord**2) - 0.2 * math.log1p(worst_chord)
     assert far._reward_balance_attitude().item() == pytest.approx(
         attitude_floor, abs=1e-6
     )
-    assert attitude_floor > floor, "the chord bound must be the binding one"
+    assert log_floor < attitude_floor < linear_floor, (
+        "attitude should bottom between the two tails: it reaches past the "
+        "clamp but the chord bound stops it short of the guard"
+    )
 
     # The alive bonus must outweigh every floor at once, or the per-step
     # total goes negative and terminating becomes the cheaper option.
@@ -453,8 +456,9 @@ def test_dense_rewards_are_bounded_below_so_falling_beats_nothing():
     # adding a term or retuning a weight fails here rather than in a GPU run.
     weights = Go2StandRunnerCfg().critic.reward.weights
     worst = (
-        floor
+        linear_floor
         * sum(getattr(weights, name) for name in unbounded if hasattr(weights, name))
+        + log_floor * weights.front_feet_drift
         + attitude_floor * weights.balance_attitude
     )
     assert weights.balance_alive + worst > 0.0
@@ -474,8 +478,9 @@ def test_dense_rewards_are_bounded_below_so_falling_beats_nothing():
     voluntary = {"action_rate", "action_rate2", "torques", "dof_vel_limits"}
     accounted = (
         set(unbounded)
+        | {"front_feet_drift", "balance_attitude"}
         | voluntary
-        | {"balance_attitude", "balance_alive"}
+        | {"balance_alive"}
         # a smoothstep in [0, 1]; cannot go negative, so it never enters
         | {"front_feet_support"}
     )
@@ -682,8 +687,10 @@ def test_attitude_tolerance_bites_at_the_lean_the_policy_actually_held():
     assert score(1.0) > 0.75, "a tight handstand must sit near ceiling"
     assert 0.3 < score(2.0) < 0.6, "the near field must carry the precision"
     assert score(15.1) < -0.2, "the measured lean must be clearly bad"
-    # Monotone, and still pushing at the lean it has to escape from.
-    assert score(5.0) > score(10.0) > score(15.1) > score(25.0)
+    # Monotone all the way out to the attitude termination at 34.9 deg. This
+    # is why attitude keeps the logarithmic tail: a clamp at e = 3 goes flat
+    # at 15 deg, which is exactly where the leaning policy parked.
+    assert score(5.0) > score(10.0) > score(15.1) > score(25.0) > score(34.0)
     assert score(10.0) - score(20.0) > 0.05, "the tail must still pull it in"
 
 

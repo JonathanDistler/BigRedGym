@@ -74,8 +74,16 @@ class Go2Stand(Go2):
     # curriculum_survival_rate (the OLD criterion, survival alone) and
     # curriculum_window_rate (survival AND upright) is literally what fraction
     # of this policy's success is leaning.
+    #
+    # com_height is here despite being unweighted, and it is the one to read
+    # first on the next run. A policy measured after the switch to the
+    # logarithmic tail had folded to 0.319 m against a 0.581 nominal -- 45%
+    # down -- while every logged reward looked reasonable, and finding that
+    # took replaying a checkpoint because nothing in vitals could show it.
+    # The logger means any multi-element tensor, so the bare buffer works.
     log_categories = {
         "stand": [
+            "com_height",
             "curriculum_stage",
             "curriculum_stage_max",
             "curriculum_window_rate",
@@ -839,33 +847,61 @@ class Go2Stand(Go2):
 
     # ------------ rewards ----------------
 
+    def _shaped(self, error):
+        """Squared exponential with a LINEAR tail. The default here.
+
+        ``error`` is a magnitude, already divided by its tolerance, and must
+        be non-negative; every caller passes a norm or an abs.
+
+        The tail is linear because a linear tail pulls three times harder in
+        the band the policy actually occupies. Against the logarithmic
+        alternative below, per error unit:
+
+            e = 1 (5 deg of lean)    -0.347  vs  -0.247
+            e = 2 (10 deg)           -0.200  vs  -0.067
+            e = 3 (15 deg)           -0.100  vs  -0.050
+
+        That is not a small difference, and it was measured the hard way. The
+        task ran on the logarithmic tail for four runs and each one drifted
+        into a new exploit -- leaning, then walking, then crouching to 55% of
+        nominal height while spinning at 21 deg/s on tapping feet. The run
+        that used THIS tail held 0.583 m of centre-of-mass height against a
+        0.581 nominal, 0.004 rad/s of yaw, and both feet planted 98.3% of the
+        time, with the same zero weight on height that the others exploited.
+        A weaker restoring force everywhere means the policy settles further
+        out on every term, and further out is where the unpriced dimensions
+        start paying.
+
+        The clamp at e = 3 is the price: past it the term is a constant, and
+        a constant is invisible to PPO at any weight -- GAE cancels it once
+        the critic adapts, and advantages are variance-normalized on top. So
+        a quantity that can PARK past e = 3 needs _shaped_log_tail instead.
+        Two here can. Foot drift accumulates against a latched anchor, and
+        trunk attitude has a termination at 0.60 chord against a clamp that
+        falls flat at 0.26 -- a twenty-degree dead band, and the leaning
+        policy parked at 15.1 degrees, which is exactly where it lands.
+        Everything else is a rate the robot brings back through the clamp.
+
+        Bounds the term at -0.6, which _reward_balance_alive's sum is
+        computed against.
+        """
+        return self._sqrdexp(error) - 0.2 * error.clamp(max=3.0)
+
     def _shaped_log_tail(self, error):
         """Squared exponential with a tail that never goes flat.
 
-        The one shaping function in this task; `error` is a magnitude, already
-        divided by its tolerance, and must be non-negative (log1p diverges at
-        -1). Every caller passes a norm or an abs.
+        For quantities that ACCUMULATE, where the clamp in _shaped would be a
+        permanent flat region rather than somewhere the robot passes through.
+        Foot drift is the only one: it measures displacement from an anchor
+        that latches, reaches e = 3 within half a second, and stays there --
+        which left it inert for 900 iterations at any weight.
 
-        A clamped tail is fatal wherever the policy can sit past the clamp,
-        because there the term is a constant, and a constant is invisible to
-        PPO at any weight -- GAE cancels it as soon as the critic adapts, and
-        advantages are variance-normalized on top of that. Two things put the
-        policy there. Foot drift accumulates monotonically within an episode,
-        so raising its weight under a clamp did nothing at all for 900
-        iterations. And the curriculum *spawns* the robot at its stage's lean
-        cap: by the 18.97-degree stage the offset error alone is e = 3.3, so a
-        clamp at e = 3 would hand the robot zero gradient on precisely the
-        terms meant to guide it home.
+        log1p keeps the far field bounded while never zeroing the gradient,
+        which stays at -0.2/(1+e). Weaker than the linear tail in the near
+        field, which is exactly why it is not the default.
 
-        log1p keeps the far field bounded in practice while never zeroing the
-        gradient, which stays at -0.2/(1+e). This is *weaker* than the clamped
-        tail in the near field (-1.33 against -4.00 per metre at 0.10 m of
-        drift); the point is not a bigger push but one that survives, so that
-        the weight is a working knob.
-
-        The clamp at e = 40 is a floor guard -- 2 m of drift, or 46 degrees of
-        lean -- not a shaping choice. It bounds the term at -0.743, which is
-        what _reward_balance_alive's sum is computed against.
+        The clamp at e = 40 is a floor guard, not a shaping choice. It bounds
+        the term at -0.743.
         """
         return self._sqrdexp(error) - 0.2 * torch.log1p(error.clamp(max=40.0))
 
@@ -906,7 +942,7 @@ class Go2Stand(Go2):
         error = torch.norm(
             self.support_momentum[:, :2] / self._momentum_tolerance, dim=1
         )
-        return self._shaped_log_tail(error)
+        return self._shaped(error)
 
     def _reward_balance_yaw(self):
         """Angular momentum about the vertical -> 0.
@@ -929,7 +965,7 @@ class Go2Stand(Go2):
             self.support_momentum[:, 2].abs()
             / self.cfg.reward_settings.yaw_momentum_tolerance
         )
-        return self._shaped_log_tail(error)
+        return self._shaped(error)
 
     def _reward_dof_vel_limits(self):
         """Charge for joint speed past what the motor is rated for.
@@ -1024,7 +1060,7 @@ class Go2Stand(Go2):
         0.06 is two-thirds of that, keeping the two within a factor 1.6.
         """
         error = torch.norm(self.com_offset / self._offset_tolerance, dim=1)
-        return self._shaped_log_tail(error)
+        return self._shaped(error)
 
     def _reward_com_height(self):
         """Two-sided tracking of the centre-of-mass height above the feet.
@@ -1048,7 +1084,7 @@ class Go2Stand(Go2):
         error = (
             self.com_height.squeeze(1) - self.cfg.reward_settings.com_height_target
         ) / self.cfg.reward_settings.com_height_tolerance
-        return self._shaped_log_tail(error.abs())
+        return self._shaped(error.abs())
 
     def _reward_com_vel_xy(self):
         """Penalize horizontal centre-of-mass speed, leaving vertical free.
@@ -1075,7 +1111,7 @@ class Go2Stand(Go2):
             torch.norm(self.com_vel[:, :2], dim=1)
             / self.cfg.reward_settings.com_vel_tolerance
         )
-        return self._shaped_log_tail(error)
+        return self._shaped(error)
 
     def _reward_front_feet_drift(self):
         """Displacement of each support foot from where it was planted.

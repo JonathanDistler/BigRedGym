@@ -653,29 +653,34 @@ class Go2StandRunnerCfg(Go2RunnerCfg):
                 # only gradient available to an untrained policy points at
                 # falling faster.
                 #
-                # Every shaped term shares the one logarithmic tail, so each
-                # floors at -0.743 -- EXCEPT balance_attitude, whose argument
-                # is a chord on the unit sphere and so cannot exceed 2.0. Its
-                # error tops out at 2.0 / 0.0872 = 22.9 and it bottoms at
-                # -0.635, not -0.743. The constraint is therefore
+                # Every term uses the LINEAR tail and floors at -0.6, except
+                # front_feet_drift, which accumulates past the clamp and so
+                # keeps the logarithmic tail at -0.743. The constraint:
                 #
-                #     balance_alive >= 0.743 * (balance_momentum
-                #                               + balance_offset + com_vel_xy
-                #                               + balance_yaw
-                #                               + front_feet_drift)
+                #     balance_alive >= 0.6   * (balance_momentum
+                #                                + balance_offset
+                #                                + com_vel_xy + balance_yaw)
+                #                      + 0.743 * front_feet_drift
                 #                      + 0.635 * balance_attitude
                 #
-                # Here 0.743 * 12 + 0.635 * 3 = 10.82, against 11.5 -> worst
-                # case +0.68. (front_feet_support is a smoothstep in [0, 1]
-                # and cannot go negative, so it never enters.)
+                # Here 0.6 * 10 + 0.743 * 2 + 0.635 * 3 = 9.39, against 10.0
+                # -> worst case +0.61. Three floors because there are two
+                # tails and one special case: balance_attitude takes the
+                # reaching tail (its termination is at 0.60 chord while the
+                # linear clamp goes flat at 0.26 -- a twenty-degree dead band,
+                # and the leaning policy parked at 15.1 degrees, exactly
+                # there) but cannot reach the guard, its argument being a
+                # chord bounded by 2.0.
+                # (front_feet_support is a smoothstep in [0, 1] and cannot
+                # go negative, so it never enters.)
                 #
-                # Raised 9.0 -> 11.5 with com_vel_xy. Note this now cuts the
-                # right way: the measured failure is a policy that walks into
-                # the drift termination in 100% of its episodes and never
-                # falls, so a larger alive bonus makes dying there cost more
-                # forgone return. The earlier worry that a big alive bonus
-                # drives walking had it backwards -- walking is what kills
-                # this policy, not what keeps it alive.
+                # Lower than the 11.5 the all-logarithmic version needed,
+                # because a clamped tail bottoms out shallower. Note the sign
+                # of this knob was misread earlier: the measured failure is a
+                # policy that walks or drifts into a termination and never
+                # falls, so a LARGER alive bonus makes dying cost more
+                # forgone return rather than encouraging survival at any
+                # cost.
                 #
                 # Raised from 7.0 with balance_attitude. Note the ratio to the
                 # shaped sum is preserved -- 7.0/17.5 and 9.0/22.5 are both
@@ -703,7 +708,7 @@ class Go2StandRunnerCfg(Go2RunnerCfg):
                 #
                 # RAISE THIS IF YOU RAISE ANY OF THE SHAPED WEIGHTS. A test
                 # asserts the inequality; a GPU run would not.
-                balance_alive = 11.5
+                balance_alive = 10.0
 
             class termination_weight:
                 # The terminal reward is -weight * dt, so this is tiny by
