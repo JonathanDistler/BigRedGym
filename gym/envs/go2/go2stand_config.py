@@ -518,6 +518,11 @@ class Go2StandCfg(Go2Cfg):
         # a real slip event clears 1.0, and FOOT_SLIP_MAX bounds it at 10 --
         # the same order as dof_vel's worst case.
         foot_slip = 0.1
+        # Scaled by the termination limit, so the critic reads this directly
+        # as "fraction of the way to a drift death" -- 0 at the anchor, 1.0 at
+        # the cliff. drift_settled_obs is deliberately absent: it is already
+        # a 0/1 flag and get_state only divides when the key exists.
+        foot_drift_obs = 0.30
         # support_momentum is deliberately absent: it is already dimensionless
         # and O(0.5) at the edge of recoverability. get_state only divides when
         # the key exists.
@@ -579,6 +584,12 @@ class Go2StandRunnerCfg(Go2RunnerCfg):
             "com_vel",
             "support_momentum",
             "foot_slip",
+            # How close this episode is to the drift termination, and whether
+            # the anchor it is measured from has latched yet. Without these
+            # the critic cannot see the state that ENDS the episode, so it
+            # cannot fit the return at all -- see Go2Stand._init_buffers.
+            "foot_drift_obs",
+            "drift_settled_obs",
         ]
         normalize_obs = False
 

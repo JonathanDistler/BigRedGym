@@ -710,6 +710,8 @@ def _drift_task(num_envs=1):
     task._rigid_body_pos = torch.zeros(num_envs, 2, 3)
     task._front_feet_anchor = torch.zeros(num_envs, 2, 2)
     task._drift_settled = torch.zeros(num_envs, dtype=torch.bool)
+    task.foot_drift_obs = torch.zeros(num_envs, 1)
+    task.drift_settled_obs = torch.zeros(num_envs, 1)
     return _tolerances(task)
 
 
@@ -925,3 +927,41 @@ def _reward_com_vel_xy_is_speed_only():
     near = _reward_task(com_vel=(0.0, 0.0, 0.0), drift=0.0)._reward_com_vel_xy()
     far = _reward_task(com_vel=(0.0, 0.0, 0.0), drift=10.0)._reward_com_vel_xy()
     return near.item() == pytest.approx(far.item())
+
+
+def test_the_critic_can_see_what_ends_the_episode():
+    """The defect that broke six runs of training.
+
+    Since the drift termination was added, an episode ends on accumulated
+    displacement from an anchor that latches mid-episode -- and neither the
+    displacement nor the latch was in any observation. Two states identical
+    to the critic then carry completely different returns, so it cannot fit
+    the value function: measured value loss at iteration 400 went from 0.011
+    before that change to 3.761 after. Advantages built on that are noise,
+    and a policy with a noise gradient is driven by the entropy bonus, which
+    is exactly where action_std stopped contracting.
+    """
+    obs = Go2StandRunnerCfg().critic.obs
+    assert "foot_drift_obs" in obs, "the critic cannot see the drift that kills it"
+    assert "drift_settled_obs" in obs, "nor whether the anchor has latched"
+
+    # And the buffers must track the live anchor, not a stale one.
+    task = _drift_task()
+    _lean_to(task, 25.0)
+    _place_feet(task, 0.40)
+    task._settle_drift()
+    assert task.foot_drift_obs[0, 0].item() == pytest.approx(0.0, abs=1e-6)
+    assert task.drift_settled_obs[0, 0].item() == 0.0
+
+    _lean_to(task, 1.0)
+    task._settle_drift()
+    assert task.drift_settled_obs[0, 0].item() == 1.0
+    _place_feet(task, 0.55)
+    task._settle_drift()
+    assert task.foot_drift_obs[0, 0].item() == pytest.approx(0.15, abs=1e-5)
+
+    # Scaled by the termination limit, so the critic reads a fraction of the
+    # way to death rather than raw metres.
+    assert Go2StandCfg.scaling.foot_drift_obs == pytest.approx(
+        Go2StandCfg.termination.max_foot_drift
+    )

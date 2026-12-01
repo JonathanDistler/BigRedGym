@@ -130,6 +130,23 @@ class Go2Stand(Go2):
         self._drift_settled = torch.zeros(
             self.num_envs, dtype=torch.bool, device=self.device
         )
+        # CRITIC observations, and the reason they exist: since the drift
+        # termination was added, an episode ends on accumulated displacement
+        # from an anchor that latches at a moment nothing in the observation
+        # vector recorded. Two states identical to the critic then have
+        # completely different returns -- one robot 5 cm from its anchor and
+        # safe, one 29 cm and dead on the next step -- so the critic could not
+        # fit the value function at all. Measured at iteration 400, value loss
+        # went from 0.011 before that commit to 3.761 after, a 180-fold jump,
+        # and action_std stopped contracting in the same run and every run
+        # since. Advantages built on a broken critic are noise, and a policy
+        # whose gradient is noise is steered by the entropy bonus instead.
+        self.foot_drift_obs = torch.zeros(
+            self.num_envs, 1, dtype=torch.float, device=self.device
+        )
+        self.drift_settled_obs = torch.zeros(
+            self.num_envs, 1, dtype=torch.float, device=self.device
+        )
         # Rows are the support frame's x and y axes in world coordinates: y
         # along the contact line, x perpendicular to it. This buys the rewards
         # nothing -- they are rotation-invariant norms. It exists for the
@@ -645,6 +662,9 @@ class Go2Stand(Go2):
         self._drift_settled |= settling & (
             self._attitude_error() <= self.cfg.reward_settings.drift_settle_attitude
         )
+        # After the anchor has moved, so these describe the live reference.
+        self.foot_drift_obs[:, 0] = self._foot_drift()
+        self.drift_settled_obs[:, 0] = self._drift_settled.float()
 
     def _attitude_error(self):
         """Chord on the unit sphere between the trunk's gravity direction and
