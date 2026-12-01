@@ -87,6 +87,7 @@ class Go2Stand(Go2):
             "curriculum_stage",
             "curriculum_stage_max",
             "curriculum_window_rate",
+            "curriculum_good_reviews",
             "curriculum_survival_rate",
             "curriculum_hold_error",
             "curriculum_reviews",
@@ -242,6 +243,7 @@ class Go2Stand(Go2):
         self.curriculum_stage = 0
         self.curriculum_stage_max = 0
         self.curriculum_window_rate = 0.0
+        self.curriculum_good_reviews = 0
         self.curriculum_survival_rate = 0.0
         self.curriculum_hold_error = 0.0
         self.curriculum_reviews = 0
@@ -348,6 +350,7 @@ class Go2Stand(Go2):
         self.curriculum_stage += delta
         # Evidence gathered at the stage just left says nothing about the new
         # one, in either direction.
+        self.curriculum_good_reviews = 0
         self._open_window()
         self._apply_curriculum_stage()
 
@@ -473,11 +476,25 @@ class Go2Stand(Go2):
         self.curriculum_review_episodes = self._window_episodes
         self._open_window()
 
-        # One unbiased window of the whole population decides it; the dead band
-        # between the two rates is the hysteresis, and at this sample size it
-        # is twenty-five standard errors wide.
+        # Promotion needs CONSECUTIVE good reviews; demotion acts on one.
+        #
+        # The asymmetry is about consolidation time, not about estimating the
+        # rate. A single window is already a precise estimate -- the whole
+        # population, 25 standard errors from the dead band -- and I removed
+        # this counter once on exactly that argument. That was the wrong
+        # frame. The run that followed promoted ten stages at the 250
+        # iteration minimum, back to back, while attitude fell from 0.95 to
+        # 0.65 of ceiling and foot support from 0.83 to 0.62, because a
+        # degrading policy still cleared the bar every time. The policy needs
+        # TIME at a stage, which no threshold expresses.
+        self.curriculum_good_reviews = (
+            self.curriculum_good_reviews + 1
+            if self.curriculum_window_rate >= stages.promote_rate
+            else 0
+        )
+
         if (
-            self.curriculum_window_rate >= stages.promote_rate
+            self.curriculum_good_reviews >= stages.promote_reviews
             and self.curriculum_stage + 1 < len(self._curriculum_schedule)
         ):
             self._change_stage(1)

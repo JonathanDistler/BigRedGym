@@ -347,17 +347,31 @@ class Go2StandCfg(Go2Cfg):
         # spawn transient, and charges the hard stages most. The tail is
         # stage-independent and asks the right question: a recovery that takes
         # five seconds is not a handstand.
-        hold_attitude_error = 0.15
+        # 0.01, down from 0.15. At 0.15 this NEVER bound: measured across a
+        # full run it ran 0.006 to 0.052, three to twenty-four times inside
+        # the threshold, so the success criterion was "survived the horizon"
+        # alone and the curriculum promoted ten stages back to back while the
+        # policy degraded. 0.01 is where the data separates -- a healthy
+        # policy held 0.0065, a degrading one 0.0096, a failing one 0.018+ --
+        # and would have stopped promotion around stage 6, which is where
+        # quality started falling.
+        hold_attitude_error = 0.01
         hold_fraction = 0.5
 
-        # There is deliberately no "N consecutive reviews" rule. A window is
-        # one unbiased sample of the whole population, so at 4096 envs its
-        # standard error is sqrt(0.25/4096) = 0.008 and the dead band above is
-        # 25 standard errors wide on each side -- noise cannot walk the stage
-        # across it. Requiring two reviews would double the one cost that
-        # actually binds (a review is ~190 iterations) and buy nothing; one
-        # window of 2N is a better estimator than two windows of N that must
-        # both pass.
+        # Consecutive qualifying reviews before a promotion. Demotion still
+        # acts on one, which is the asymmetry that matters: being stuck above
+        # the frontier costs far more than sitting a stage behind it.
+        #
+        # I removed this counter once, arguing that a single population-sized
+        # window is already a precise estimate (standard error 0.008 against
+        # a 0.40-wide dead band) so a second buys nothing. That is true about
+        # ESTIMATION and beside the point. The run that followed promoted ten
+        # stages at the 250-iteration minimum, back to back, while attitude
+        # fell from 0.95 to 0.65 of ceiling and foot support from 0.83 to
+        # 0.62 -- a degrading policy cleared the bar every single time. What
+        # this buys is consolidation TIME, roughly 500 iterations a stage
+        # instead of 250, which no threshold can express.
+        promote_reviews = 2
         # Radians of lean past the stage's spawn cap that the attitude
         # termination must allow. Without it the last stage spawns 0.017 rad
         # inside the threshold and dies on its first outward step.

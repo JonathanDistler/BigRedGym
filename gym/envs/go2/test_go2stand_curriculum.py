@@ -43,6 +43,7 @@ def _curriculum_task(num_envs=100):
     task.curriculum_stage = 0
     task.curriculum_stage_max = 0
     task.curriculum_window_rate = 0.0
+    task.curriculum_good_reviews = 0
     task.curriculum_reviews = 0
     task.curriculum_review_episodes = 0.0
     task.curriculum_survival_rate = 0.0
@@ -79,11 +80,13 @@ def _curriculum_task(num_envs=100):
 STEPS_PER_ITERATION = 8
 # Control steps in an episode, matching episode_length_s / ctrl_dt.
 HORIZON = 1000
-# A hold error comfortably inside cfg.curriculum.hold_attitude_error. The
+# A hold error comfortably inside cfg.curriculum.hold_attitude_error, which
+# is 0.01 chord = 0.57 degrees. A healthy policy measured over a full run
+# held 0.0062, so 0.004 is a realistic "good" value rather than a token. The
 # drivers default to this so that tests written about the SURVIVAL half of the
 # criterion keep testing what they were written to test -- left at zero the
 # hold check would read 0 <= 0 and pass vacuously, which is worse than failing.
-HELD = 0.02
+HELD = 0.004
 
 
 def _set_hold(task, error):
@@ -649,12 +652,36 @@ def test_a_motionless_lean_is_not_a_solved_stage():
 def test_an_upright_hold_still_passes():
     """The other half: tightening the gate must not make it unpassable."""
     task = _curriculum_task()
-    upright = 2.0 * math.sin(math.radians(2.0) / 2.0)
+    # 0.35 degrees: what a healthy policy actually held over a full run was
+    # 0.0062 chord, so the gate must pass that comfortably or it blocks
+    # everything. Two degrees used to pass and no longer does -- the
+    # threshold is 0.57 degrees now, which is the point.
+    upright = 2.0 * math.sin(math.radians(0.35) / 2.0)
     assert upright < Go2StandCfg.curriculum.hold_attitude_error
 
+    # One good review is no longer enough: promotion needs promote_reviews
+    # consecutive ones, so the policy gets time at a stage rather than being
+    # waved through. A run without this promoted ten stages at the minimum
+    # cadence while attitude fell from 0.95 to 0.65 of ceiling.
     _run_reviews(task, 1, success_fraction=1.0, hold_error=upright)
     assert task.curriculum_window_rate == pytest.approx(1.0)
-    assert task.curriculum_stage == 1
+    assert task.curriculum_stage == 0, "promoted on a single review"
+    assert task.curriculum_good_reviews == 1
+
+    _run_reviews(task, 1, success_fraction=1.0, hold_error=upright)
+    assert task.curriculum_stage == 1, "two good reviews must promote"
+
+    # And the streak resets, so a stage cannot be cleared by accumulating
+    # good reviews either side of a mediocre one. A dead-band rate is used
+    # here rather than an outright failure, which would demote and confuse
+    # the two rules.
+    stages = Go2StandCfg.curriculum
+    middling = 0.5 * (stages.demote_rate + stages.promote_rate)
+    _run_reviews(task, 1, success_fraction=1.0, hold_error=upright)
+    assert task.curriculum_good_reviews == 1
+    _run_reviews(task, 1, success_fraction=middling, hold_error=upright)
+    assert task.curriculum_good_reviews == 0, "a mediocre review must break it"
+    assert task.curriculum_stage == 1, "but must not demote from the dead band"
 
 
 def test_the_hold_accumulator_only_scores_the_tail():
