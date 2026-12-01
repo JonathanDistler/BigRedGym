@@ -133,16 +133,22 @@ class Go2StandCfg(Go2Cfg):
         # distribution the pre-curriculum run used; "reset_to_curriculum"
         # spawns from the energy manifold. Switch this line alone.
         #
-        # Running this test is overdue. The curriculum arrived in the same
-        # commit as a global reward-shaping change, so the two have never
-        # been separated -- and action_std has risen in every curriculum run
-        # (2.94, 2.15, 8.81, 3.11, 3.85) while falling to 0.28 in the one
-        # non-curriculum run. Reverting the shaping did NOT fix that, which
-        # leaves the spawn distribution as the untested variable.
+        # That isolation test is DONE and the curriculum was exonerated.
+        # Running it with the spawn fixed showed action_std diverging exactly
+        # as it had with the curriculum on, which pointed at the real cause:
+        # the drift termination ended episodes on state no observation
+        # carried, so the critic could not fit the value function at all
+        # (value loss 0.011 -> 3.761) and the policy was steered by the
+        # entropy bonus rather than by reward. Giving the critic
+        # foot_drift_obs fixed it -- value loss back to 0.027, action_std
+        # contracting to 0.48, and the resulting policy beat the old
+        # pre-curriculum baseline on attitude and drift in a third fewer
+        # iterations.
         #
-        # The curriculum machinery no-ops under any other mode -- see
-        # Go2Stand._init_buffers -- so this switch is the whole experiment.
-        reset_mode = "reset_to_range"
+        # So the curriculum is back on, now against a critic that works. The
+        # machinery no-ops under any other mode -- see Go2Stand._init_buffers
+        # -- so this line is the whole switch.
+        reset_mode = "reset_to_curriculum"
         pos = [0.0, 0.0, HANDSTAND_HEIGHT]
         # x,y,z,w. Pitch +90 deg about y -- the handstand attitude, which gives
         # projected_gravity = (1, 0, 0). Needed because play.py overrides
