@@ -129,7 +129,20 @@ class Go2StandCfg(Go2Cfg):
             "RR_calf_joint": REAR_CALF,
         }
 
-        reset_mode = "reset_to_curriculum"
+        # A/B: "reset_to_range" spawns from the fixed box below, the same
+        # distribution the pre-curriculum run used; "reset_to_curriculum"
+        # spawns from the energy manifold. Switch this line alone.
+        #
+        # Running this test is overdue. The curriculum arrived in the same
+        # commit as a global reward-shaping change, so the two have never
+        # been separated -- and action_std has risen in every curriculum run
+        # (2.94, 2.15, 8.81, 3.11, 3.85) while falling to 0.28 in the one
+        # non-curriculum run. Reverting the shaping did NOT fix that, which
+        # leaves the spawn distribution as the untested variable.
+        #
+        # The curriculum machinery no-ops under any other mode -- see
+        # Go2Stand._init_buffers -- so this switch is the whole experiment.
+        reset_mode = "reset_to_range"
         pos = [0.0, 0.0, HANDSTAND_HEIGHT]
         # x,y,z,w. Pitch +90 deg about y -- the handstand attitude, which gives
         # projected_gravity = (1, 0, 0). Needed because play.py overrides

@@ -39,6 +39,7 @@ def _curriculum_task(num_envs=100):
     task.num_envs = num_envs
     task._pendulum = HandstandPendulum.from_config(task.cfg)
     task._curriculum_schedule = STAGES
+    task._curriculum_active = True
     task.curriculum_stage = 0
     task.curriculum_stage_max = 0
     task.curriculum_window_rate = 0.0
@@ -713,3 +714,21 @@ def test_the_hold_accumulator_is_cleared_on_reset():
     task._hold_error_steps.masked_fill_(mask, 0.0)
     assert task._hold_error_sum.sum().item() == 0.0
     assert task._hold_error_steps.sum().item() == 0.0
+
+
+def test_the_curriculum_no_ops_under_any_other_reset_mode():
+    """The stage only means something when it drives the spawn.
+
+    Left ungated, the stage would keep advancing and keep ratcheting the
+    attitude termination while the robot spawned from a fixed box -- which
+    would confound the one experiment the reset_mode switch exists to run:
+    the curriculum has never been separated from the reward-shaping change
+    that landed in the same commit.
+    """
+    task = _curriculum_task()
+    task._curriculum_active = False
+    _finish_episodes(task, 50 * task.num_envs, success_fraction=1.0)
+
+    assert task.curriculum_reviews == 0, "reviewed with the curriculum inactive"
+    assert task.curriculum_stage == 0
+    assert task._window_episodes == 0

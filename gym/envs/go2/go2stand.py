@@ -203,7 +203,14 @@ class Go2Stand(Go2):
         # reset_to_curriculum draws its joint jitter from the same tensors
         # reset_to_range does, but _init_buffers only builds those for that one
         # mode -- so build them here when the curriculum is driving.
-        if self.cfg.init_state.reset_mode == "reset_to_curriculum":
+        # The curriculum only drives anything when it is the reset mode. With
+        # any other mode the stage would still advance and still ratchet the
+        # attitude termination, while the spawn never changed -- which would
+        # confound the one experiment this switch exists to run.
+        self._curriculum_active = (
+            self.cfg.init_state.reset_mode == "reset_to_curriculum"
+        )
+        if self._curriculum_active:
             self.initialize_ranges_for_initial_conditions()
 
         self._pendulum = HandstandPendulum.from_config(self.cfg)
@@ -389,6 +396,9 @@ class Go2Stand(Go2):
         run spent 1762 iterations -- 88% of itself -- above a frontier it could
         not hold, with no way back down.
         """
+        if not self._curriculum_active:
+            return
+
         # An env that has not run is not an episode. The startup reset() calls
         # _reset_idx with `terminated` still all-True from construction, which
         # would otherwise book num_envs failures before a single step.
