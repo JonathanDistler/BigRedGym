@@ -122,30 +122,47 @@ uv run --frozen python go2_deploy/custom_implementation/go2handstand.py \
   --export-bundle /path/to/new_handstand_bundle
 ```
 
-Use the deployment runner from this branch. It loads the bundle for task
-`go2handstand`, supplies timestamped LowState samples, bounds outgoing targets,
-and reports publication results back to the policy. On the remote, B enters
-the intermediate hold and A requests policy activation. X is emergency stop
-and Y requests shutdown.
+On the Linux machine running deployment, follow Setup above for the Unitree SDK
+and CycloneDDS. Replace `eth0` with the network interface connected to the robot.
+Run the hold-only command diagnostic first. It uses encoder feedback and runs
+without a policy bundle or IMU calibration.
 
-The generated calibration is for model preflight. Physical activation requires
-staff-confirmed calibration via `GO2_HANDSTAND_CALIBRATION`. Confirm IMU alignment
-and timing, initial height, foot-force calibration, motor limits, and recovery
-on the test robot before enabling the policy.
+```bash
+uv run --frozen --extra unitree_sdk python -m go2_deploy.deploy eth0 --command-check
+```
+
+Use B to enter the intermediate hold and A to request activation. X requests
+emergency stop and Y requests shutdown. End the diagnostic before starting
+the handstand runner.
+
+The generated calibration is for model preflight. Confirm IMU alignment and
+timing, initial height, foot-force calibration, motor limits, and recovery on
+the test robot before enabling the policy. Set `GO2_HANDSTAND_CALIBRATION` to the
+staff-confirmed calibration on the machine running deployment.
+
+```bash
+GO2_HANDSTAND_CALIBRATION=/path/to/staff-confirmed-calibration.json \
+  uv run --frozen --extra unitree_sdk python -m go2_deploy.deploy \
+  eth0 --task go2handstand --bundle /path/to/new_handstand_bundle
+```
+
+The runner supplies timestamped LowState samples, bounds outgoing targets, and
+reports publication results back to the policy. Use B to establish a stationary
+hold before requesting policy activation with A. Run logs are under `logs/deploy/`.
 
 ## Deployment
 
-If anything goes wrong, the emergency stop on the wireless controller is X or the enter key in the terminal.
+If anything goes wrong, the emergency stop on the wireless controller is X.
 
 - Make sure your trained policy is in `logs/<task>/`, and that the observation vector, scaling and posture in your `CustomConfig` subclass match it.
 - Turn on the Go2 and wait until it is in the standing position.
-- In the terminal, run `uv run --extra unitree_sdk python -m go2_deploy.deploy eth0 --task go2trot`, but replace `eth0` with the actual network configuration. Keep `CYCLONEDDS_HOME` exported. If this is successful, there should be a terminal output every few seconds telling you about the keyboard controls, observation frequency, etc.
+- In the terminal, run `uv run --extra unitree_sdk python -m go2_deploy.deploy eth0 --task go2trot`, but replace `eth0` with the actual network configuration. Keep `CYCLONEDDS_HOME` exported. If this is successful, there should be a terminal output every few seconds telling you about the remote controls, observation frequency, etc.
 - There are 4 states the robot can be in:
     - `RECOVERY`: Initially when the script starts running, the robot is in this mode. You must enter this state from `EMERGENCY_STOP` otherwise. The default Unitree controller can be used to make the robot walk, do tricks, etc. The `F1` key on the remote control can be used to disable/enable the A, B, X, and Y buttons, so that the default Unitree button combinations can be used without accidentally turning on a different state.
     - `EMERGENCY_STOP`: The robot will immediately start damping, wait around 15 seconds, and then stand up again. The robot will automatically enter the `RECOVERY` state.
     - `INTERMEDIATE`: The robot will hold its current position. This is for testing to make sure the kp and kd values are good, etc.
     - `CUSTOM_CTRL`: The robot will use the policy you trained to move.
-- To stop running the script, return to `RECOVERY`, lie the robot on the ground, and press `Ctrl+C` in the terminal.
+- To stop running the script, return to `RECOVERY`, lie the robot on the ground, and use Y on the remote to request shutdown.
 - Logs of the robot data can be found in `logs/deploy/`.
 
 ## Onboard deployment (Go2 EDU, wireless)
@@ -208,8 +225,7 @@ and deploy another bundle.
    L2 + R2 and `--install` the new bundle.
 
 Tuning mid-run over the cable: `ssh unitree@192.168.123.18`, then
-`tmux attach -t go2_deploy` for the script's output and the keyboard controls
-below. Detach with `Ctrl+b d`; the run keeps going. Debug the launcher with
+`tmux attach -t go2_deploy` for the script's output. Detach with `Ctrl+b d`; the run keeps going. Debug the launcher with
 `journalctl -u go2_launcher -f`.
 
 ## Known risks
@@ -230,6 +246,7 @@ below. Detach with `Ctrl+b d`; the run keeps going. Debug the launcher with
     - Enter `EMERGENCY_STOP`: `X`
     - Enter `INTERMEDIATE`: `B`
     - Enter `CUSTOM_CTRL`: `A`
+    - Request shutdown: `Y`
 - Start the script (hold 1 s): `L1 + R1` (needs `--install`)
 - Stop the script: e-stop, stand back up, exit (hold 1 s): `L2 + R2` (needs `--install`)
 - Disable/enable ABXY buttons: `F1`
@@ -237,18 +254,6 @@ below. Detach with `Ctrl+b d`; the run keeps going. Debug the launcher with
 - Decrease kp by 10%: `Down`
 - Increase kd by 10%: `Right`
 - Decrease kd by 10%: `Left`
-
-## Keyboard controls
-Type the following letters in the terminal:
-
-- Switch modes
-    - Enter `EMERGENCY_STOP`: `<enter key>`
-    - Enter `INTERMEDIATE`: `q`
-    - Enter `CUSTOM_CTRL`: `c`
-- Increase kp by 10%: `i`
-- Decrease kp by 10%: `k`
-- Increase kd by 10%: `l`
-- Decrease kd by 10%: `j`
 
 ## Something went wrong
 

@@ -100,7 +100,7 @@ ping -c 2 192.168.123.18   # the cable is up
 
 Robot standing. This syncs, then starts the controller in the tmux session
 `go2_deploy` on the Jetson and attaches your terminal to it, so you get the
-script's output and the keyboard controls:
+script's output:
 
 ```bash
 uv run --frozen python scripts/deploy_go2_remote.py --bundle logs/policies/trot_v1 --host unitree@192.168.123.18
@@ -154,25 +154,26 @@ uv run --frozen python scripts/deploy_go2_remote.py --bundle logs/policies/trot_
 Checking on it (with the cable plugged back in):
 
 ```bash
-ssh -t unitree@192.168.123.18 tmux attach -t go2_deploy        # the run's output and keyboard controls (Ctrl+b d to detach)
+ssh -t unitree@192.168.123.18 tmux attach -t go2_deploy        # the run's output (Ctrl+b d to detach)
 ssh unitree@192.168.123.18 tail -n 20 BigRedGym/logs/deploy/launcher.log   # every L1 + R1 / L2 + R2 press
 ssh -t unitree@192.168.123.18 journalctl -u go2_launcher -f   # the launcher service itself
 ```
 
 ## 5. Controls
 
-| | Remote | Keyboard (wired, in tmux) |
-|---|---|---|
-| Run the policy (`CUSTOM_CTRL`) | `A` | `c` |
-| Hold current pose (`INTERMEDIATE`) | `B` | `q` |
-| **E-stop** (damp, lie down, stand up) | **`X`** | **Enter** |
-| kp ±10% / kd ±10% | `Up`/`Down` / `Right`/`Left` | `i`/`k` / `l`/`j` |
-| Toggle ABXY (to use Unitree's own combos) | `F1` | |
-| Start / stop the script (hold 1 s, after `--install`) | `L1 + R1` / `L2 + R2` | |
+| Action | Remote |
+|---|---|
+| Run the policy (`CUSTOM_CTRL`) | `A` |
+| Hold current pose (`INTERMEDIATE`) | `B` |
+| **E-stop** (damp, lie down, stand up) | **`X`** |
+| Request runner shutdown | `Y` |
+| kp ±10% / kd ±10%, for tasks with adjustable gains | `Up`/`Down` / `Right`/`Left` |
+| Toggle ABXY (to use Unitree's own combos) | `F1` |
+| Start / stop the script (hold 1 s, after `--install`) | `L1 + R1` / `L2 + R2` |
 
-The script starts in `RECOVERY` (Unitree's controller); an e-stop returns there
-by itself. To end a wired run: return to `RECOVERY`, lie the robot down, then
-`Ctrl+C` in tmux. To end a wireless run: `L2 + R2`.
+The script starts in `RECOVERY` (Unitree's controller). An e-stop returns there
+by itself. To end a wired run, request shutdown with Y. To end a wireless run,
+hold `L2 + R2`.
 
 At startup the script prints `Loaded policy bundle logs/policies/trot_v1` and
 `Using custom implementation Go2TrotBase` (your class).
