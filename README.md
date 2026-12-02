@@ -123,8 +123,16 @@ for run selection, bundle loading, and supervised deployment.
 ```bash
 uv run --frozen scripts/train.py --task go2handstand --handstand-robustness \
   --backend mujoco --device cuda:0 --headless --disable_wandb \
-  --seed 4110 --run_name robust_noise --save_interval 25
+  --seed 4110 --run_name robust_noise --save_interval 100 \
+  --checkpoint-backup-dir /mnt/c/Users/jonat/Downloads/Go2Training
 ```
+
+Each launch creates a timestamped folder under `logs/go2handstand/`. The
+example saves a checkpoint every 100 iterations and at completion. Every 500
+iterations it also copies the checkpoint and the run's source snapshot to a
+matching folder under the requested backup path. Substitute a writable
+destination on your own machine or omit `--checkpoint-backup-dir` to keep
+checkpoints in the workspace only.
 
 The opt-in run budgets up to 6,000 PPO iterations. It keeps the 100 Hz policy
 rate and integrates MuJoCo at 500 Hz. It starts near a handstand with clean

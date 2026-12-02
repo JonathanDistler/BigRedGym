@@ -1,4 +1,6 @@
 import os
+from pathlib import Path
+import shutil
 import torch
 from tensordict import TensorDict
 
@@ -130,7 +132,10 @@ class OnPolicyRunner(BaseRunner):
             logger.toc("runtime")
             logger.print_to_terminal()
 
-            if self.it % self.save_interval == 0:
+            if self.it % self.save_interval == 0 or (
+                getattr(self, "checkpoint_backup_dir", None) is not None
+                and self.it % 500 == 0
+            ):
                 self.save()
         self.save()
 
@@ -235,6 +240,20 @@ class OnPolicyRunner(BaseRunner):
             temporary,
         )
         os.replace(temporary, path)
+
+        backup = getattr(self, "checkpoint_backup_dir", None)
+        if backup is not None and self.it > 0 and self.it % 500 == 0:
+            backup.mkdir(parents=True, exist_ok=True)
+            snapshot = Path(self.log_dir) / "files"
+            if snapshot.is_dir() and not (backup / "files").is_dir():
+                staging = backup / ".files.tmp"
+                shutil.copytree(snapshot, staging, dirs_exist_ok=True)
+                os.replace(staging, backup / "files")
+            destination = backup / Path(path).name
+            staging = destination.with_suffix(".pt.tmp")
+            shutil.copy2(path, staging)
+            os.replace(staging, destination)
+            print(f"Copied checkpoint to {destination}", flush=True)
 
     def load(self, path, load_optimizer=True):
         loaded_dict = torch.load(path, weights_only=True, map_location=self.device)

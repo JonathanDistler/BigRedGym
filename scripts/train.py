@@ -8,6 +8,7 @@ The selected backend is MuJoCo CPU/Warp or optional VSim.
 """
 
 import argparse
+from pathlib import Path
 
 from gym.utils.task_registry import task_registry
 from gym.utils.helpers import randomize_episode_counters, set_seed
@@ -42,6 +43,11 @@ def make_train_parser():
         type=int,
         default=None,
         help="Override checkpoint interval in learning iterations",
+    )
+    parser.add_argument(
+        "--checkpoint-backup-dir",
+        type=Path,
+        help="Mirror PPO checkpoints and run source here every 500 iterations.",
     )
     parser.add_argument("--seed", type=int, default=None, help="Random seed")
     parser.add_argument(
@@ -135,6 +141,12 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         env_cfg.env.num_envs = args.num_envs
     if args.max_iterations is not None:
         train_cfg.runner.max_iterations = args.max_iterations
+    backup_dir = getattr(args, "checkpoint_backup_dir", None)
+    if backup_dir is not None:
+        if train_cfg.runner_class_name != "OnPolicyRunner":
+            raise ValueError("Checkpoint backups require the PPO on-policy runner")
+        if args.save_interval is None:
+            train_cfg.runner.save_interval = 100
     if args.save_interval is not None:
         if args.save_interval <= 0:
             raise ValueError("--save_interval must be positive")
@@ -192,6 +204,12 @@ def setup(args=None, env_cfg=None, train_cfg=None):
             train_cfg._original_cfg_source_dir if args.original_cfg else None
         ),
     )
+
+    if backup_dir is not None:
+        path = Path(train_cfg.log_dir)
+        policy_runner.checkpoint_backup_dir = (
+            backup_dir.expanduser() / path.parent.name / path.name
+        )
 
     return train_cfg, policy_runner
 
