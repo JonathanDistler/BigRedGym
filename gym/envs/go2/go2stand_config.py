@@ -618,7 +618,7 @@ class Go2StandRunnerCfg(Go2RunnerCfg):
                 # Every term is a bare scalar with ceiling 1.0, so the logged
                 # per-second average of each approaches its own weight at the
                 # goal and a glance says how close the policy is. Goal total
-                # 22.5.
+                # 28.1 (17.5 shaped + 10.6 alive).
                 #
                 # The first three are pure functions of the reduced-order
                 # state and name no joint, foot or posture, so the policy
@@ -633,6 +633,29 @@ class Go2StandRunnerCfg(Go2RunnerCfg):
                 # every displacement -- which the drift term stopped
                 # providing past about 10 cm.
                 com_vel_xy = 4.0
+                # Re-enabled at 1.0 after measuring the crouch. Its docstring
+                # argued the physics already discourages folding up, because a
+                # shorter pendulum diverges faster. The physics does exactly
+                # that -- and it is not a reward, so the policy crouched
+                # anyway and ate the cost. Replaying six checkpoints of
+                # Dec01_20-57-20_ at a fixed stage 3: com height fell 0.566 ->
+                # 0.324 m, the divergence rate rose 4.16 -> 5.50 rad/s, mean
+                # tail attitude went 0.33 -> 0.80 degrees, and the curriculum
+                # window rate collapsed 95.8% -> 6.2% while survival stayed at
+                # 1.00. Correlation of com height against window rate is
+                # +0.95, against attitude -0.91. The gate was right; nothing
+                # priced the thing it was detecting.
+                #
+                # 1.0 is sized on the swing, not picked round: across that
+                # same 0.566 -> 0.324 range this term moves 1.346, against the
+                # 0.29 of attitude reward the crouch was giving up. A 4.6x
+                # counter-pressure on the only dimension that was free.
+                #
+                # If the policy stops MODULATING height -- the authority the
+                # paper is about -- loosen com_height_tolerance rather than
+                # cutting this weight. The tolerance is what sets how much
+                # excursion is free; the weight only sets what drift costs.
+                com_height = 1.0
                 # NOT a reduced-order term despite the prefix -- it names the
                 # trunk. It exists because the reduced-order state cannot see
                 # a lean: the rear legs are exactly the redundancy that puts
@@ -703,11 +726,12 @@ class Go2StandRunnerCfg(Go2RunnerCfg):
                 #
                 #     balance_alive >= 0.6   * (balance_momentum
                 #                                + balance_offset
+                #                                + com_height
                 #                                + com_vel_xy + balance_yaw)
                 #                      + 0.743 * front_feet_drift
                 #                      + 0.635 * balance_attitude
                 #
-                # Here 0.6 * 10 + 0.743 * 2 + 0.635 * 3 = 9.39, against 10.0
+                # Here 0.6 * 11 + 0.743 * 2 + 0.635 * 3 = 9.99, against 10.6
                 # -> worst case +0.61. Three floors because there are two
                 # tails and one special case: balance_attitude takes the
                 # reaching tail (its termination is at 0.60 chord while the
@@ -731,6 +755,15 @@ class Go2StandRunnerCfg(Go2RunnerCfg):
                 # 40% -- so the relative value of surviving versus balancing
                 # well has not moved.
                 #
+                # Raised 10.0 -> 10.6 with com_height, on the same principle
+                # and for the same reason: com_height takes the linear tail,
+                # so re-enabling it at 1.0 adds 0.6 to the floor sum and 10.0
+                # would have left a margin of +0.009 instead of +0.609. 10.6
+                # holds BOTH invariants at their previous values -- the worst
+                # case stays +0.61 and the alive share stays 37.7% of the
+                # 28.1 goal total (it was 37.7% of 26.5) -- so this is pure
+                # bookkeeping and moves no trade-off.
+                #
                 # The three actuation penalties are deliberately NOT in that
                 # inequality, and this is the one place the invariant is
                 # knowingly relaxed. They are bounded -- the action clip caps
@@ -752,7 +785,7 @@ class Go2StandRunnerCfg(Go2RunnerCfg):
                 #
                 # RAISE THIS IF YOU RAISE ANY OF THE SHAPED WEIGHTS. A test
                 # asserts the inequality; a GPU run would not.
-                balance_alive = 10.0
+                balance_alive = 10.6
 
             class termination_weight:
                 # The terminal reward is -weight * dt, so this is tiny by

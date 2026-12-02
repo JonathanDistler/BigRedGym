@@ -462,9 +462,24 @@ def test_dense_rewards_are_bounded_below_so_falling_beats_nothing():
         + attitude_floor * weights.balance_attitude
     )
     assert weights.balance_alive + worst > 0.0
-    # com_height is off: an absent key, not a zero, because this weights class
-    # does not inherit. If it is ever re-enabled it joins the sum above.
-    assert not hasattr(weights, "com_height")
+    # ...and not merely by a hair. `> 0.0` is the property that matters in
+    # principle, but it is a useless tripwire in practice: re-enabling
+    # com_height at 1.0 while leaving balance_alive at 10.0 gives a margin of
+    # +0.009, which satisfies the strict inequality and would have sailed
+    # through to a GPU run. The historical margin is +0.61, so require most of
+    # it and force the alive bonus to be raised alongside any shaped weight --
+    # which is what the config comment tells the reader to do.
+    assert weights.balance_alive + worst > 0.5, (
+        f"positivity margin is only {weights.balance_alive + worst:+.3f} -- "
+        "raise balance_alive to match the shaped weights"
+    )
+    # com_height is ON, and it takes the linear tail, so it is already inside
+    # the `unbounded` sum above -- re-enabling it raised the floor by 0.6 and
+    # balance_alive 10.0 -> 10.6 to keep the same margin. Asserted explicitly
+    # because the sum uses hasattr, so a term silently dropped from the config
+    # would shrink the requirement rather than fail.
+    assert weights.com_height == 1.0
+    assert "com_height" in unbounded
 
     # Every configured weight must be accounted for, or this test quietly
     # stops testing the thing it exists for. A new shaped term that nobody

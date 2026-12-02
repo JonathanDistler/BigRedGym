@@ -1112,16 +1112,32 @@ class Go2Stand(Go2):
     def _reward_com_height(self):
         """Two-sided tracking of the centre-of-mass height above the feet.
 
-        Zero-weighted, so never called. Holding a height does not itself make
-        the pose more stable, and the physics already discourages the crouch
-        it would guard against: for an inverted pendulum the divergence rate
-        is sqrt(m g h / I), and folding the rear legs cuts I faster than h,
-        taking the robot from 3.78 rad/s to roughly 5 rad/s. Kept because
-        re-enabling it is a one-line weight change.
+        Weighted 1.0. It was off for most of this task's life, on the argument
+        that holding a height does not itself make the pose more stable and
+        that the physics already discourages the crouch: for an inverted
+        pendulum the divergence rate is sqrt(m g h / I), and folding the rear
+        legs cuts I faster than h, taking the robot from 3.78 rad/s to roughly
+        5 rad/s.
 
-        cfg.reward_settings.com_height_target stays load-bearing while this is
-        off -- _compute_reduced_order_state uses it as the pendulum length in
-        the angular-momentum normalizer.
+        **That argument was exactly backwards about incentives.** The physics
+        is real -- measured, com height 0.566 -> 0.324 m took the divergence
+        rate 4.16 -> 5.50 rad/s -- but a faster-diverging pendulum is harder
+        to hold, not more expensive to choose. With nothing pricing height the
+        policy crouched anyway and paid for it in attitude: mean tail lean
+        0.33 -> 0.80 degrees, past the curriculum's 0.57 degree hold bar, which
+        collapsed the window rate from 95.8% to 6.2% while survival stayed at
+        1.00. Correlation of com height against window rate over six
+        checkpoints at a fixed stage is +0.95. A dimension the reward does not
+        mention is a dimension the policy is free to spend, which is the same
+        lesson front_feet_drift taught.
+
+        cfg.reward_settings.com_height_target is doubly load-bearing:
+        _compute_reduced_order_state also uses it as the pendulum length in
+        the angular-momentum normalizer. That normalizer is fixed rather than
+        live, which IS a units bug when the robot is not at target height --
+        but a measured one, worth +0.03 reward at the crouch, because the true
+        momentum error is ~0.05 and _shaped is flat there. Fix it for
+        correctness, not for behaviour.
 
         The tolerance is loose, because varying centre-of-mass height is the
         control authority the paper is about and a tight tracker would clamp
