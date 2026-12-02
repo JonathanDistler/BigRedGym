@@ -99,7 +99,7 @@ class Go2Handstand(HandstandCurriculum, Go2):
         if ids.numel() == 0:
             return
         # Narrow but nonzero variation at the entry level.
-        severity = 0.4 + 0.6 * level
+        severity = 0.60 + 0.40 * level
         low, high = cfg.friction_range
         friction = 0.75 + severity * (
             low + (high - low) * torch.rand(ids.numel(), device=self.device) - 0.75
@@ -116,7 +116,7 @@ class Go2Handstand(HandstandCurriculum, Go2):
             )
             self.domain_randomizer.set_episode_scale(name, mask, scales)
         noisy = torch.rand(ids.numel(), device=self.device) < cfg.noisy_episode_fraction
-        self._sensor_noise_level[ids, 0] = noisy * severity
+        self._sensor_noise_level[ids, 0] = noisy * severity * cfg.four_foot_sensor_scale
         pushed = (
             torch.rand(ids.numel(), device=self.device)
             < cfg.push_episode_fraction * level
@@ -226,7 +226,19 @@ class Go2Handstand(HandstandCurriculum, Go2):
         )
         # Either rear leg may initiate, but extension alone on the floor cannot win.
         kick = (self._rear_extension() * clearance * unloaded).amax(dim=1)
+        if getattr(self, "four_foot_randomization", False):
+            return kick * (self._handstand_loads()[:, :2].amin(dim=1) / 0.15).clamp(
+                0, 1
+            )
         return (self.handstand_stage >= 1) * kick
+
+    def _reward_handstand_rear_lift(self):
+        load = self._handstand_loads()
+        front_support = (load[:, :2].amin(dim=1) / 0.12).clamp(0, 1)
+        rear_unload = (1 - load[:, 2:].amax(dim=1) / 0.18).clamp(0, 1)
+        clearance = (self._rear_clearance().amin(dim=1) / 0.20).clamp(0, 1)
+        forward = ((self.projected_gravity[:, 0] - 0.2) / 0.65).clamp(0, 1)
+        return front_support * rear_unload * clearance * forward
 
     def _reward_handstand_balance(self):
         s = self.cfg.reward_settings
@@ -312,9 +324,18 @@ class Go2Handstand(HandstandCurriculum, Go2):
         self._lean_time[:] = torch.where(lean, self._lean_time + self.dt, 0.0)
         # Evaluate kick against the previous stage: no skipping both gates in one step.
         kick = self._reward_handstand_kick() >= s.kick_threshold
+        if getattr(self, "four_foot_randomization", False):
+            # A valid direct lift can occur without dwelling in the lean stage.
+            kick = self._reward_handstand_rear_lift() >= s.kick_threshold
         self._kick_time[:] = torch.where(kick, self._kick_time + self.dt, 0.0)
         self.handstand_stage[:] = torch.where(
-            (self.handstand_stage == 1) & (self._kick_time >= s.kick_hold_s),
+            (
+                (
+                    (self.handstand_stage == 1)
+                    | getattr(self, "four_foot_randomization", False)
+                )
+                & (self._kick_time >= s.kick_hold_s)
+            ),
             2.0,
             self.handstand_stage,
         )

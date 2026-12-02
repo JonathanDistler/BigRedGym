@@ -152,6 +152,8 @@ def setup(args=None, env_cfg=None, train_cfg=None):
             env_cfg.robustness.friction_range
         )
         train_cfg.critic.obs = list(train_cfg.critic.obs) + ["handstand_grf_obs"]
+        train_cfg.critic.reward.weights.handstand_rear_lift = 3.0
+        train_cfg.critic.reward.weights.handstand_lean = 0.35
 
     # Apply CLI overrides
     if args.num_envs is not None:

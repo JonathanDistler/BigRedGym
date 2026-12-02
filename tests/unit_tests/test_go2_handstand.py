@@ -138,3 +138,18 @@ def test_mujoco_task_steps_observes_rewards_and_resets_selected_stage():
         assert env._kick_time.tolist() == [0, 1]
     finally:
         backend.close()
+
+
+def test_four_foot_profile_rewards_supported_direct_lift_after_takeoff():
+    env = task()
+    env.four_foot_randomization = True
+    env.contact_forces[:, 2, 2] = 24.525
+    assert env._reward_handstand_rear_lift().item() == 0
+    env.contact_forces[:, 2, 2] = 0
+    env.contact_forces[:, 1, 2] = 0
+    assert env._reward_handstand_rear_lift().item() == 0
+    env.contact_forces[:, 1, 2] = 49.05
+    assert env._reward_handstand_rear_lift().item() == pytest.approx(1)
+    for _ in range(5):
+        env._advance_handstand_stage()
+    assert env.handstand_stage.item() == 2

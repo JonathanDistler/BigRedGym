@@ -93,8 +93,13 @@ class HandstandCurriculum:
             & (self.terminated | self.timed_out)
         )
         self._curriculum_episodes += int(eligible.sum().item())
+        hold_seconds = c.hold_seconds
+        if getattr(self, "four_foot_randomization", False):
+            hold_seconds = self.cfg.robustness.hold_seconds_by_level[
+                self.curriculum_level
+            ]
         self._curriculum_successes += int(
-            (eligible & (self._best_hold >= c.hold_seconds)).sum().item()
+            (eligible & (self._best_hold + 1e-5 >= hold_seconds)).sum().item()
         )
         if self._curriculum_episodes < c.min_episodes:
             return
@@ -193,9 +198,20 @@ class HandstandCurriculum:
                 2 * crouch[standing, None]
             )
             if getattr(robust, "four_foot_only", False):
-                # Common leg extension preserves four simultaneous ground contacts.
-                thigh = 0.66 + 0.14 * torch.rand(count, device=self.device)
-                joints[:, :, 1] = thigh[:, None]
+                # Opposite front/rear angles vary stance length at equal height.
+                low, high = robust.crouch_thigh_range
+                severity = 0.60 + 0.40 * level / (len(c.pitch_degrees) - 1)
+                thigh = STANDING_THIGH + severity * (
+                    low
+                    + (high - low) * torch.rand(count, device=self.device)
+                    - STANDING_THIGH
+                )
+                sweep = (2 * torch.rand(count, device=self.device) - 1) * (
+                    severity * robust.stance_sweep_max
+                )
+                joints[:, :, 1] = thigh[:, None] + sweep[:, None] * joints.new_tensor(
+                    [1, 1, -1, -1]
+                )
                 joints[:, :, 2] = -2 * thigh[:, None]
                 quat = quat_from_euler_xyz(
                     torch.zeros_like(yaw), torch.zeros_like(yaw), yaw
@@ -211,7 +227,7 @@ class HandstandCurriculum:
         world_feet = quat_apply(quat[:, None, :].expand(-1, 4, -1), feet)
         root = torch.zeros(count, 13, device=self.device)
         if getattr(getattr(self.cfg, "robustness", None), "four_foot_only", False):
-            root[:, :2] = 0.6 * torch.rand(count, 2, device=self.device) - 0.3
+            root[:, :2] = torch.rand(count, 2, device=self.device) - 0.5
         root[:, 2] = FOOT_RADIUS + c.ground_clearance - world_feet[:, :, 2].amin(dim=1)
         root[:, 3:7] = quat
         velocity_noise = self._curriculum_velocity[table_ids].clone()

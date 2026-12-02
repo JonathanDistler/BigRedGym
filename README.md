@@ -170,11 +170,14 @@ uv run --frozen --extra gpu python scripts/train.py --task go2handstand \
 ```
 
 Every episode starts from an upright, grounded four-foot stance with varied
-crouch depth, ground position, and yaw. Success-based progression widens
-friction and PD variation while retaining four-foot starts. At the hardest
-level, each episode samples friction from 0.3–1.2 and independently samples
+crouch depth, fore-aft stance length, ground position, and yaw. Success-based
+progression widens friction and PD variation while retaining four-foot starts.
+Hold milestones start at 0.5 seconds and progress to five seconds. A rear-lift
+reward requires both front feet to be loaded while both rear feet unload and
+rise during forward pitch. At the hardest level, each episode samples friction
+from 0.25–1.35 and independently samples
 per-joint Kp and Kd scales from 0.75–1.25 and 0.60–1.40. Proprioceptive and
-ground-reaction-force (GRF) noise apply to 20% of episodes. Up to 10% of later
+ground-reaction-force (GRF) noise apply to 10% of episodes at reduced amplitude. Up to 10% of later
 episodes receive one small lateral velocity disturbance. GRF is critic-only
 and the physical contact rewards always use true simulator forces. Start a
 fresh run because this profile adds critic inputs. To resume a run from this

@@ -29,11 +29,15 @@ class Go2HandstandCfg(Go2Cfg):
     class robustness:
         enabled = False
         four_foot_only = False
-        friction_range = [0.3, 1.2]
+        friction_range = [0.25, 1.35]
+        crouch_thigh_range = [0.56, 0.92]
+        stance_sweep_max = 0.14
+        hold_seconds_by_level = [0.5, 1.0, 2.0, 3.0, 4.0, 5.0]
         kp_scale_range = [0.75, 1.25]
         kd_scale_range = [0.60, 1.40]
-        noisy_episode_fraction = 0.20
-        grf_noise_std_bw = 0.04
+        noisy_episode_fraction = 0.10
+        four_foot_sensor_scale = 0.35
+        grf_noise_std_bw = 0.02
         push_episode_fraction = 0.10
         push_delta_v = 0.15
         # At each reset level: raw sensor RMS and per-episode bias are scaled
