@@ -57,9 +57,15 @@ class OnPolicyRunner(BaseRunner):
             device=self.device,
         )
 
-        # burn in observation normalization.
-        if self.actor_cfg["normalize_obs"] or self.critic_cfg["normalize_obs"]:
+        # Resumed checkpoints already carry their normalization statistics.
+        if self.it == 0 and (
+            self.actor_cfg["normalize_obs"] or self.critic_cfg["normalize_obs"]
+        ):
             self.burn_in_normalization()
+            actor_obs = self.get_noisy_obs(
+                self.actor_cfg["obs"], self.actor_cfg["noise"]
+            )
+            critic_obs = self.get_obs(self.critic_cfg["obs"])
 
         logger.tic("runtime")
         for self.it in range(self.it + 1, tot_iter + 1):
@@ -139,7 +145,7 @@ class OnPolicyRunner(BaseRunner):
                 self.save()
         self.save()
 
-    @torch.no_grad
+    @torch.inference_mode()
     def burn_in_normalization(self, n_iterations=100):
         actor_obs = self.get_obs(self.actor_cfg["obs"])
         critic_obs = self.get_obs(self.critic_cfg["obs"])
