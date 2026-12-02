@@ -190,3 +190,34 @@ def test_disabled_curriculum_starts_standing(env):
     assert torch.all(env.handstand_stage == 0)
     assert torch.all(env._reset_level == -1)
     assert torch.all(env.projected_gravity[:, 2] < -0.99)
+
+
+def test_robustness_holds_only_sensors_and_resets_the_packet_cache():
+    cfg, train = Go2HandstandCfg(), Go2HandstandRunnerCfg()
+    cfg.env.num_envs = 2
+    cfg.seed = 7
+    cfg.robustness.enabled = True
+    cfg.robustness.max_repeat_probability = 1
+    cfg.handstand_curriculum.initial_level = 5
+    task_registry.convert_frequencies_to_params(cfg, train)
+    backend = MuJocoCPUBackend()
+    try:
+        env = Go2Handstand(cfg, "cpu", True, backend)
+        clean = env.get_states(train.actor.obs)
+        noisy = env.corrupt_actor_observation(train.actor.obs, clean)
+        assert not torch.equal(noisy[:, :30], clean[:, :30])
+
+        changed = clean.clone()
+        changed[:, 30:] += 1
+        repeated = env.corrupt_actor_observation(train.actor.obs, changed)
+        torch.testing.assert_close(repeated[:, :30], noisy[:, :30])
+        torch.testing.assert_close(repeated[:, 30:], changed[:, 30:])
+        torch.testing.assert_close(
+            noisy[:, 3:6].norm(dim=1),
+            torch.ones(cfg.env.num_envs),
+        )
+
+        env._reset_idx(torch.tensor([True, False]))
+        assert env._sensor_previous_valid.flatten().tolist() == [False, True]
+    finally:
+        backend.close()

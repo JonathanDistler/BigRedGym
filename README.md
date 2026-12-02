@@ -118,6 +118,36 @@ Export the trained actor with
 See [Go2 handstand course testing](README_DEPLOY.md#go2-handstand-course-testing)
 for run selection, bundle loading, and supervised deployment.
 
+### Long PPO robustness curriculum
+
+```bash
+uv run --frozen scripts/train.py --task go2handstand --handstand-robustness \
+  --backend mujoco --device cuda:0 --headless --disable_wandb \
+  --seed 4110 --run_name robust_noise --save_interval 25
+```
+
+The opt-in run budgets up to 6,000 PPO iterations. It keeps the 100 Hz policy
+rate and integrates MuJoCo at 500 Hz. It starts near a handstand with clean
+sensors, then gradually moves the reset toward standing while increasing gyro,
+gravity, encoder position, and joint-velocity noise. Each episode samples fixed
+sensor bias and additional PD gain variation. Later levels also repeat the
+previous sensor read occasionally. Standing resets vary shallow-crouch depth
+around the deployment stance. The actor's previous commanded target and
+the critic observations remain clean. The baseline friction and link-mass
+randomization still apply.
+
+Promotion requires successive batches with at least 70% of eligible episodes
+holding the configured balance criterion for five continuous seconds. The
+training reward adds powered front-knee extension under load during forward
+rotation and increases the penalty for front-foot slip. These thresholds are
+simulation training criteria. Evaluate standing starts across separate seeds
+before choosing a policy for deployment.
+
+To resume, use the same command and add `--resume --load_run <run-folder>`.
+The run folder is under `logs/go2handstand/`. Curriculum progress is restored
+from the saved checkpoint. For a smoke test, add `--max_iterations 1` and select
+CPU with a small `--num_envs` batch.
+
 # Testing
 
 To test your policy in simulation, run ```scripts/play.py```:

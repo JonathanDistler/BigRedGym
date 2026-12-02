@@ -26,6 +26,17 @@ class Go2HandstandCfg(Go2Cfg):
         success_fraction = 0.7
         required_batches = 2
 
+    class robustness:
+        enabled = False
+        # At each reset level: raw sensor RMS and per-episode bias are scaled
+        # together. Packet repeats retain the previous sensor sample for one read.
+        noise_multiplier = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+        actor_sensors = ("base_ang_vel", "projected_gravity", "dof_pos_obs", "dof_vel")
+        standard_deviations = [0.08, 0.04, 0.02, 0.20]
+        bias_standard_deviations = [0.04, 0.025, 0.015, 0.05]
+        max_repeat_probability = 0.05
+        max_gain_variation = 0.15
+
     class scaling(Go2Cfg.scaling):
         # Larger residual range lets the policy reach the kick-up posture.
         dof_pos_target = 12 * [1.5]

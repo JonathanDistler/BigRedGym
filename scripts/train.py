@@ -81,6 +81,11 @@ def make_train_parser():
         action="store_true",
         help="Load environment and runner configs saved with the selected run.",
     )
+    parser.add_argument(
+        "--handstand-robustness",
+        action="store_true",
+        help="Enable staged sensor and actuator perturbations for go2handstand",
+    )
     parser.add_argument("--headless", action="store_true", default=False)
     # wandb
     parser.add_argument("--disable_wandb", action="store_true", default=False)
@@ -111,6 +116,17 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         )
     elif args.original_cfg:
         raise ValueError("original_cfg cannot be combined with supplied configs")
+
+    if getattr(args, "handstand_robustness", False):
+        if args.task != "go2handstand":
+            raise ValueError("--handstand-robustness requires --task go2handstand")
+        env_cfg.robustness.enabled = True
+        env_cfg.control.desired_sim_frequency = 500
+        env_cfg.env.episode_length_s = 12
+        env_cfg.handstand_curriculum.hold_seconds = 5
+        train_cfg.critic.reward.weights.handstand_front_push = 0.15
+        train_cfg.critic.reward.weights.handstand_slip = 0.35
+        train_cfg.runner.max_iterations = 6000
 
     # Apply CLI overrides
     if args.num_envs is not None:

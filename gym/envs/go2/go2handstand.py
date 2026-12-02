@@ -17,6 +17,15 @@ class Go2Handstand(HandstandCurriculum, Go2):
         self._lean_time = torch.zeros_like(self.handstand_stage)
         self._kick_time = torch.zeros_like(self.handstand_stage)
         self._init_handstand_curriculum()
+        robust = getattr(self.cfg, "robustness", None)
+        self.robustness_enabled = robust is not None and robust.enabled
+        if self.robustness_enabled:
+            self._sensor_noise_level = torch.zeros(self.num_envs, 1, device=self.device)
+            self._sensor_bias = torch.zeros(self.num_envs, 30, device=self.device)
+            self._sensor_previous = torch.zeros_like(self._sensor_bias)
+            self._sensor_previous_valid = torch.zeros(
+                self.num_envs, 1, dtype=torch.bool, device=self.device
+            )
 
     def _reset_idx(self, reset_mask):
         self._record_handstand_episodes(reset_mask)
@@ -34,6 +43,73 @@ class Go2Handstand(HandstandCurriculum, Go2):
         self.dof_pos_history[reset_mask] = target[reset_mask].repeat(1, 3)
         self._lean_time[reset_mask] = 0
         self._kick_time[reset_mask] = 0
+        if self.robustness_enabled:
+            self._reset_robustness(reset_mask)
+
+    def _reset_robustness(self, mask):
+        cfg = self.cfg.robustness
+        level = cfg.noise_multiplier[self.curriculum_level]
+        self._sensor_noise_level[mask] = level
+        self._sensor_bias[mask] = torch.randn_like(self._sensor_bias[mask]) * level
+        self._sensor_previous_valid[mask] = False
+        for gains in (self.p_gains, self.d_gains):
+            factor = 1 + (2 * torch.rand_like(gains[mask]) - 1) * (
+                level * cfg.max_gain_variation
+            )
+            gains[mask] *= factor
+
+    def corrupt_actor_observation(self, names, observation):
+        cfg = self.cfg.robustness
+        if tuple(names) != (*cfg.actor_sensors, "dof_pos_target"):
+            raise ValueError(
+                "Robust handstand training requires the deployment observation order"
+            )
+        raw = torch.cat([getattr(self, sensor) for sensor in cfg.actor_sensors], dim=1)
+        widths = (3, 3, 12, 12)
+        rms, bias_rms, scales = [], [], []
+        for name, width, noise, bias in zip(
+            cfg.actor_sensors,
+            widths,
+            cfg.standard_deviations,
+            cfg.bias_standard_deviations,
+            strict=True,
+        ):
+            rms.extend([noise] * width)
+            bias_rms.extend([bias] * width)
+            scales.append(
+                torch.as_tensor(self.scales.get(name, 1.0), device=raw.device).expand(
+                    width
+                )
+            )
+        corrupted = (
+            raw + torch.randn_like(raw) * raw.new_tensor(rms) * self._sensor_noise_level
+        )
+        corrupted += self._sensor_bias * raw.new_tensor(bias_rms)
+        gravity = corrupted[:, 3:6]
+        corrupted[:, 3:6] = torch.nn.functional.normalize(gravity, dim=1)
+        repeat = self._sensor_previous_valid & (
+            torch.rand_like(self._sensor_noise_level)
+            < cfg.max_repeat_probability * self._sensor_noise_level
+        )
+        corrupted = torch.where(repeat, self._sensor_previous, corrupted)
+        self._sensor_previous.copy_(corrupted)
+        self._sensor_previous_valid.fill_(True)
+        scaled = corrupted / torch.cat(scales)
+        sensors = torch.where(self._sensor_noise_level > 0, scaled, observation[:, :30])
+        return torch.cat((sensors, observation[:, 30:]), dim=1)
+
+    def _reward_handstand_front_push(self):
+        knees = self.actuated_dof_indices[[2, 5]]
+        speed = self.dof_vel[:, knees].clamp(min=0)
+        work_rate = self.torques[:, [2, 5]].clamp(min=0) * speed
+        loaded = self._handstand_loads()[:, :2] > 0.10
+        forward = self.base_ang_vel[:, 1] > 0
+        below_vertical = self.projected_gravity[:, 0] < 0.94
+        return (
+            (work_rate * loaded).sum(dim=1).div(40).clamp(0, 1)
+            * forward
+            * below_vertical
+        )
 
     def _resample_commands(self, command_mask):
         self.commands[command_mask] = 0

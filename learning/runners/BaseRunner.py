@@ -74,6 +74,8 @@ class BaseRunner:
 
     def get_noisy_obs(self, obs_list, noise_dict):
         observation = self.get_obs(obs_list)
+        if getattr(self.env, "robustness_enabled", False):
+            return self.env.corrupt_actor_observation(obs_list, observation)
         return observation + self.get_noise(obs_list, noise_dict)
 
     def get_obs(self, obs_list):

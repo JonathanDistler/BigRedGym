@@ -181,6 +181,12 @@ class HandstandCurriculum:
             STANDING_THIGH * (1 - fraction) + (math.pi / 2 - knee / 2) * fraction
         )
         joints[:, 2:, 1] = rear_thigh[:, None]
+        if getattr(self, "robustness_enabled", False):
+            crouch = 0.02 + 0.08 * torch.rand(count, device=self.device)
+            joints[standing, :, 1] = (STANDING_THIGH + crouch[standing])[:, None]
+            joints[standing, :, 2] = (-2 * STANDING_THIGH - 2 * crouch[standing])[
+                :, None
+            ]
         # FK for Go2's equal-link legs, with zero hip abduction.
         thigh, calf = joints[:, :, 1], joints[:, :, 2]
         feet = torch.zeros(count, 4, 3, device=self.device)
