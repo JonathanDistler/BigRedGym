@@ -240,6 +240,18 @@ class Go2Handstand(HandstandCurriculum, Go2):
         forward = ((self.projected_gravity[:, 0] - 0.2) / 0.65).clamp(0, 1)
         return front_support * rear_unload * clearance * forward
 
+    def _reward_handstand_capture(self):
+        load = self._handstand_loads()
+        front = load[:, :2]
+        supported = ((front.amin(dim=1) - 0.05) / 0.12).clamp(0, 1)
+        rear_airborne = (1 - load[:, 2:].amax(dim=1) / 0.05).clamp(0, 1)
+        clearance = ((self._rear_clearance().amin(dim=1) - 0.10) / 0.20).clamp(0, 1)
+        upright = ((self.projected_gravity[:, 0] - 0.86) / 0.14).clamp(0, 1)
+        sharing = 2 * front.amin(dim=1) / front.sum(dim=1).clamp(min=1e-6)
+        rates = self.base_ang_vel
+        calm = torch.exp(-rates[:, 0].square() / 0.6**2 - rates[:, 1].square() / 1.2**2)
+        return supported * rear_airborne * clearance * upright * sharing * calm
+
     def _reward_handstand_balance(self):
         s = self.cfg.reward_settings
         load = self._handstand_loads()

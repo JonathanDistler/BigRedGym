@@ -97,6 +97,11 @@ def make_train_parser():
         action="store_true",
         help="Train standing-only handstands with friction and PD randomization.",
     )
+    parser.add_argument(
+        "--handstand-capture-reward",
+        action="store_true",
+        help="Reward near-upright stabilization in four-foot PPO training.",
+    )
     parser.add_argument("--headless", action="store_true", default=False)
     # wandb
     parser.add_argument("--disable_wandb", action="store_true", default=False)
@@ -154,6 +159,13 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         train_cfg.critic.obs = list(train_cfg.critic.obs) + ["handstand_grf_obs"]
         train_cfg.critic.reward.weights.handstand_rear_lift = 3.0
         train_cfg.critic.reward.weights.handstand_lean = 0.35
+
+    if getattr(args, "handstand_capture_reward", False):
+        if not four_foot:
+            raise ValueError(
+                "--handstand-capture-reward requires --handstand-four-foot"
+            )
+        train_cfg.critic.reward.weights.handstand_capture = 3.0
 
     # Apply CLI overrides
     if args.num_envs is not None:

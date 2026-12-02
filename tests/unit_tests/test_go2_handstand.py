@@ -153,3 +153,17 @@ def test_four_foot_profile_rewards_supported_direct_lift_after_takeoff():
     for _ in range(5):
         env._advance_handstand_stage()
     assert env.handstand_stage.item() == 2
+
+
+def test_capture_reward_prefers_calm_bilateral_support_near_upright():
+    env = task()
+    steady = env._reward_handstand_capture().item()
+    assert steady == pytest.approx(1.0)
+    env.base_ang_vel[0, 0] = 1.0
+    assert env._reward_handstand_capture().item() < 0.1
+    env.base_ang_vel.zero_()
+    env.contact_forces[:, 1, 2] = 0
+    assert env._reward_handstand_capture().item() == 0
+    env.contact_forces[:, 1, 2] = 49.05
+    env.contact_forces[:, 2, 2] = 10
+    assert env._reward_handstand_capture().item() == 0
