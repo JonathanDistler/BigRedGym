@@ -124,6 +124,8 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         env_cfg.control.desired_sim_frequency = 500
         env_cfg.env.episode_length_s = 12
         env_cfg.handstand_curriculum.hold_seconds = 5
+        env_cfg.handstand_curriculum.standing_fraction = 0.20
+        train_cfg.critic.reward.weights.handstand_takeoff_progress = 2.0
         train_cfg.critic.reward.weights.handstand_front_push = 0.15
         train_cfg.critic.reward.weights.handstand_slip = 0.35
         train_cfg.runner.max_iterations = 6000

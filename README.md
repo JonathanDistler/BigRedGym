@@ -131,15 +131,19 @@ rate and integrates MuJoCo at 500 Hz. It starts near a handstand with clean
 sensors, then gradually moves the reset toward standing while increasing gyro,
 gravity, encoder position, and joint-velocity noise. Each episode samples fixed
 sensor bias and additional PD gain variation. Later levels also repeat the
-previous sensor read occasionally. Standing resets vary shallow-crouch depth
-around the deployment stance. The actor's previous commanded target and
+previous sensor read occasionally. Standing resets approximate the measured
+MuJoCo one-button handoff, including the preparation controller's last
+published target. Crouch depth and joint velocities vary around this reset.
+The simulation applies the deployment joint and target slew bounds so the
+actor observes the bounded previous target. The actor's previous commanded target and
 the critic observations remain clean. The baseline friction and link-mass
 randomization still apply.
 
 Promotion requires successive batches with at least 70% of eligible episodes
 holding the configured balance criterion for five continuous seconds. The
-training reward adds powered front-knee extension under load during forward
-rotation and increases the penalty for front-foot slip. These thresholds are
+training reward pays once for each new nose-down pitch record with loaded
+front feet, adds powered front-knee extension under load, and increases the
+penalty for front-foot slip. These thresholds are
 simulation training criteria. Evaluate standing starts across separate seeds
 before choosing a policy for deployment.
 

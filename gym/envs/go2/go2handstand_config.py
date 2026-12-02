@@ -36,6 +36,27 @@ class Go2HandstandCfg(Go2Cfg):
         bias_standard_deviations = [0.04, 0.025, 0.015, 0.05]
         max_repeat_probability = 0.05
         max_gain_variation = 0.15
+        # Rounded from a MuJoCo one-button handoff at 1.78 s. Position
+        # is symmetrized for grounded reset kinematics; previous target
+        # retains the support offset of the preparation controller.
+        handoff_thigh = [0.742, 0.742, 0.729, 0.729]
+        handoff_calf = [-1.484, -1.484, -1.466, -1.466]
+        handoff_previous_target = [
+            -0.049,
+            0.715,
+            -1.398,
+            0.048,
+            0.713,
+            -1.399,
+            -0.068,
+            0.734,
+            -1.390,
+            0.069,
+            0.733,
+            -1.393,
+        ]
+        handoff_position_jitter = 0.025
+        handoff_velocity_jitter = 0.12
 
     class scaling(Go2Cfg.scaling):
         # Larger residual range lets the policy reach the kick-up posture.

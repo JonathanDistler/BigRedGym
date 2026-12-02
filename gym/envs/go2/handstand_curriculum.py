@@ -182,11 +182,16 @@ class HandstandCurriculum:
         )
         joints[:, 2:, 1] = rear_thigh[:, None]
         if getattr(self, "robustness_enabled", False):
-            crouch = 0.02 + 0.08 * torch.rand(count, device=self.device)
-            joints[standing, :, 1] = (STANDING_THIGH + crouch[standing])[:, None]
-            joints[standing, :, 2] = (-2 * STANDING_THIGH - 2 * crouch[standing])[
-                :, None
-            ]
+            robust = self.cfg.robustness
+            crouch = (2 * torch.rand(count, device=self.device) - 1) * (
+                robust.handoff_position_jitter
+            )
+            joints[standing, :, 1] = (
+                joints.new_tensor(robust.handoff_thigh) + (crouch[standing, None])
+            )
+            joints[standing, :, 2] = joints.new_tensor(robust.handoff_calf) - (
+                2 * crouch[standing, None]
+            )
         # FK for Go2's equal-link legs, with zero hip abduction.
         thigh, calf = joints[:, :, 1], joints[:, :, 2]
         feet = torch.zeros(count, 4, 3, device=self.device)
@@ -207,6 +212,12 @@ class HandstandCurriculum:
         self.root_states[ids] = root
         self.dof_pos[ids[:, None], self.actuated_dof_indices] = joints.flatten(1)
         self.dof_vel[ids] = 0
+        if getattr(self, "robustness_enabled", False):
+            noise = self.cfg.robustness.handoff_velocity_jitter
+            velocity = (2 * torch.rand_like(joints) - 1) * noise
+            self.dof_vel[ids[:, None], self.actuated_dof_indices] = (
+                velocity * standing[:, None, None]
+            ).flatten(1)
         stages = torch.where(nominal_pitch >= math.radians(85), 2.0, 1.0)
         stages[standing] = 0
         self._reset_stage[ids] = stages

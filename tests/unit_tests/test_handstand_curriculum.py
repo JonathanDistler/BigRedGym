@@ -217,7 +217,21 @@ def test_robustness_holds_only_sensors_and_resets_the_packet_cache():
             torch.ones(cfg.env.num_envs),
         )
 
-        env._reset_idx(torch.tensor([True, False]))
-        assert env._sensor_previous_valid.flatten().tolist() == [False, True]
+        mask = torch.ones(cfg.env.num_envs, dtype=torch.bool)
+        env.cfg.handstand_curriculum.enabled = False
+        env._reset_idx(mask)
+        expected = torch.tensor(cfg.robustness.handoff_previous_target)
+        torch.testing.assert_close(
+            env.dof_pos_target + env.default_dof_pos,
+            expected.expand(cfg.env.num_envs, -1),
+        )
+        assert not env._sensor_previous_valid.any()
+        previous = env.dof_pos_target.clone()
+        env.dof_pos_target.fill_(1.5)
+        env.step()
+        assert torch.all(
+            (env.dof_pos_target - previous).abs() <= env._target_slew + 1e-6
+        )
+        assert torch.isfinite(env._reward_handstand_takeoff_progress()).all()
     finally:
         backend.close()

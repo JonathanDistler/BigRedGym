@@ -20,6 +20,17 @@ class Go2Handstand(HandstandCurriculum, Go2):
         robust = getattr(self.cfg, "robustness", None)
         self.robustness_enabled = robust is not None and robust.enabled
         if self.robustness_enabled:
+            self._takeoff_progress = torch.zeros(self.num_envs, device=self.device)
+            self._takeoff_progress_reward = torch.zeros_like(self._takeoff_progress)
+            self._applied_target = torch.zeros_like(self.dof_pos_target)
+            self._target_slew = (
+                0.7
+                * self.dt
+                * self.dof_vel_limits.index_select(0, self.actuated_dof_indices)
+            )
+            self._target_bounds = self.dof_pos_limits.index_select(
+                0, self.actuated_dof_indices
+            )
             self._sensor_noise_level = torch.zeros(self.num_envs, 1, device=self.device)
             self._sensor_bias = torch.zeros(self.num_envs, 30, device=self.device)
             self._sensor_previous = torch.zeros_like(self._sensor_bias)
@@ -39,6 +50,16 @@ class Go2Handstand(HandstandCurriculum, Go2):
         target = self.dof_pos.index_select(
             1, self.actuated_dof_indices
         ) - self.default_dof_pos.index_select(1, self.actuated_dof_indices)
+        if self.robustness_enabled:
+            standing = reset_mask & (self._reset_stage == 0)
+            previous = target.new_tensor(self.cfg.robustness.handoff_previous_target)
+            nominal = self.default_dof_pos.index_select(1, self.actuated_dof_indices)
+            target[standing] = (previous - nominal)[0]
+            self._applied_target[reset_mask] = target[reset_mask]
+            self._takeoff_progress[reset_mask] = self.projected_gravity[
+                reset_mask, 0
+            ].clamp(0, 1)
+            self._takeoff_progress_reward[reset_mask] = 0
         self.dof_pos_target[reset_mask] = target[reset_mask]
         self.dof_pos_history[reset_mask] = target[reset_mask].repeat(1, 3)
         self._lean_time[reset_mask] = 0
@@ -195,9 +216,31 @@ class Go2Handstand(HandstandCurriculum, Go2):
         super().step()
         self._update_handstand_hold()
 
+    def _pre_decimation_step(self):
+        super()._pre_decimation_step()
+        if self.robustness_enabled:
+            nominal = self.default_dof_pos.index_select(1, self.actuated_dof_indices)
+            low, high = self._target_bounds.T
+            target = (self.dof_pos_target + nominal).clamp(low, high) - nominal
+            delta = (target - self._applied_target).clamp(
+                -self._target_slew, self._target_slew
+            )
+            self._applied_target.add_(delta)
+            self.dof_pos_target.copy_(self._applied_target)
+
+    def _reward_handstand_takeoff_progress(self):
+        return self._takeoff_progress_reward
+
     def _post_decimation_step(self):
         super()._post_decimation_step()
         self._advance_handstand_stage()
+        if self.robustness_enabled:
+            front = self._handstand_loads()[:, :2].amin(dim=1)
+            supported = (front / 0.1).clamp(0, 1)
+            pitch = self.projected_gravity[:, 0].clamp(0, 1)
+            change = (pitch - self._takeoff_progress).clamp(min=0)
+            self._takeoff_progress_reward.copy_(change * supported / self.dt)
+            self._takeoff_progress.copy_(torch.maximum(self._takeoff_progress, pitch))
 
     def _advance_handstand_stage(self):
         s = self.cfg.reward_settings
