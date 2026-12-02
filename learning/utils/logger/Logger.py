@@ -51,10 +51,10 @@ class Logger:
         self.reward_logs.finish_step(dones)
         self.step_counter += 1
 
-    def finish_iteration(self):
+    def finish_iteration(self, step=None):
         self.iteration_counter += 1
         if wandb.run is not None:
-            self.log_to_wandb()
+            self.log_to_wandb(step=step)
         if self.log_dir is not None:
             self.log_to_file()
         return None
@@ -170,7 +170,7 @@ class Logger:
         for category in self.iteration_logs.logs.keys():
             self.iteration_logs.log(category)
 
-    def log_to_wandb(self):
+    def log_to_wandb(self, step=None):
         def prepend_to_keys(prefix, dictionary):
             return {prefix + "/" + key: val for key, val in dictionary.items()}
 
@@ -182,7 +182,7 @@ class Logger:
             for key, val in self.iteration_logs.get_all_logs(category).items()
         }
 
-        wandb.log({**averages, **category_logs})
+        wandb.log({**averages, **category_logs}, step=step, commit=True)
 
     def tic(self, category="default"):
         self.timer.tic(category)

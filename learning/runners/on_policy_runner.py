@@ -133,7 +133,7 @@ class OnPolicyRunner(BaseRunner):
             logger.toc("learning")
             logger.log_all_categories()
 
-            logger.finish_iteration()
+            logger.finish_iteration(step=self.it)
             logger.toc("iteration")
             logger.toc("runtime")
             logger.print_to_terminal()
