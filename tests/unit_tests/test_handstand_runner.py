@@ -412,6 +412,28 @@ def test_exact_runner_callback_delivers_stream_and_fault_stops_before_publish(
     assert calls == ["estop"]
 
 
+@pytest.mark.parametrize("retry_succeeds", [True, False])
+def test_control_loop_retries_expired_snapshot_once(retry_succeeds):
+    cls = extracted_main()
+    calls = []
+    faults = []
+
+    def control_cycle():
+        calls.append(True)
+        if len(calls) == 1 or not retry_succeeds:
+            raise deploy_utility.ObservationDeadlineExceeded("expired")
+
+    controller = NS(
+        _policy_control_cycle=control_cycle,
+        _estop_flag=False,
+        _shutdown_flag=False,
+        request_emergency_stop=lambda: faults.append(True),
+    )
+    cls._control_loop(controller)
+    assert len(calls) == 2
+    assert bool(faults) == (not retry_succeeds)
+
+
 def test_instance_hook_can_defer_cycle_until_first_distinct_packet(controller):
     cls = extracted_main()
     c = controller

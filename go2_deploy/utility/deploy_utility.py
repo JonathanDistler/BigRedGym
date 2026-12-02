@@ -8,6 +8,10 @@ UNITREE_TO_QGYM_JOINT_IDX = torch.tensor([3, 4, 5, 0, 1, 2, 9, 10, 11, 6, 7, 8])
 QGYM_TO_UNITREE_JOINT_IDX = torch.tensor([3, 4, 5, 0, 1, 2, 9, 10, 11, 6, 7, 8])
 
 
+class ObservationDeadlineExceeded(ValueError):
+    """The selected observation expired before a command could be published."""
+
+
 # Compute pieces of the observation vector, returning torch tensors
 
 
@@ -117,11 +121,17 @@ def action_to_lowcmd(main_controller, action_qgym_convention, kp_mult=1.0, kd_mu
         )
     target_pos = target_pos_qgym[QGYM_TO_UNITREE_JOINT_IDX]
 
+    gains = getattr(main_controller.cfg.custom_impl, "command_gains", None)
+    kp, kd = (
+        gains(main_controller)
+        if gains is not None
+        else (main_controller.cfg.kp * kp_mult, main_controller.cfg.kd * kd_mult)
+    )
     lowcmd = main_controller.default_lowcmd
     for i in range(12):
         lowcmd.motor_cmd[i].q = target_pos[i].item()
-        lowcmd.motor_cmd[i].kp = main_controller.cfg.kp * kp_mult
-        lowcmd.motor_cmd[i].kd = main_controller.cfg.kd * kd_mult
+        lowcmd.motor_cmd[i].kp = kp
+        lowcmd.motor_cmd[i].kd = kd
 
     return lowcmd
 

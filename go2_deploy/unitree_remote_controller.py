@@ -146,11 +146,12 @@ class RCHandler:
         requires_hold = getattr(
             self.controller.cfg.custom_impl, "require_intermediate", False
         )
+        one_press = getattr(self.controller.cfg.custom_impl, "one_press_start", False)
         if self.ABXY_on:
             if self.rc.X == [1, 0]:
                 self.controller.request_emergency_stop()
                 return
-            elif requires_hold and self.rc.Y == [1, 0]:
+            elif (requires_hold or one_press) and self.rc.Y == [1, 0]:
                 self.controller.request_shutdown()
                 return
             elif requires_hold and self.rc.B == [1, 0]:

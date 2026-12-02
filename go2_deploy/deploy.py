@@ -87,7 +87,14 @@ def main():
 
         policy, cfg = None, DeployConfig(custom_impl)
     print(f"Using custom implementation {type(cfg.custom_impl).__name__}")
+    if getattr(cfg.custom_impl, "one_press_start", False):
+        import torch
+
+        torch.set_num_threads(1)
     rl_controller = RLController(cfg, policy)
+    if getattr(cfg.custom_impl, "one_press_start", False):
+        for _ in range(3):
+            rl_controller.act(torch.zeros(cfg.obs_dim()))
 
     # CycloneDDS 0.10.2 bug workaround
     channel.ChannelConfigHasInterface = channel.ChannelConfigHasInterface.replace(

@@ -176,7 +176,12 @@ class MainController:
     # See "Known risks" in README_DEPLOY.md.
     def _control_loop(self):
         try:
-            self._policy_control_cycle()
+            try:
+                self._policy_control_cycle()
+            except deploy_utility.ObservationDeadlineExceeded as exc:
+                print(f"Control cycle expired, retrying with fresh LowState: {exc}")
+                if not self._estop_flag and not self._shutdown_flag:
+                    self._policy_control_cycle()
         except (ValueError, RuntimeError) as exc:
             print(f"Control cycle rejected: {exc}")
             self.request_emergency_stop()
@@ -218,6 +223,15 @@ class MainController:
             smoothed_action = self.last_action[0].clone().detach()
 
         lowcmd.crc = self.crc.Crc(lowcmd)
+        validate = getattr(self.cfg.custom_impl, "validate_publication", None)
+        if validate is not None:
+            if (
+                self._estop_flag
+                or self._shutdown_flag
+                or self._state != State.CUSTOM_CTRL
+            ):
+                return
+            validate(self)
         accepted = self.lowcmd_publisher.Write(lowcmd)
         sent_hook = getattr(self.cfg.custom_impl, "on_command_sent", None)
         if sent_hook is not None:
@@ -229,7 +243,17 @@ class MainController:
     # Return joint-position offsets from the static default posture, in radians.
     def _act(self, last_obs):
         if self._state == State.CUSTOM_CTRL:
-            return self.rl_controller.act(last_obs)
+            prepare = getattr(self.cfg.custom_impl, "prepare_action", None)
+            if prepare is not None:
+                offset = prepare(self)
+                if offset is not None:
+                    return offset
+            started = time.monotonic()
+            action = self.rl_controller.act(last_obs)
+            record = getattr(self.cfg.custom_impl, "record_inference_duration", None)
+            if record is not None:
+                record(self, time.monotonic() - started)
+            return action
         elif self._state == State.INTERMEDIATE:
             return deploy_utility.target_pos_to_action(self, self.intermediate_pos)
         else:
@@ -396,6 +420,16 @@ class MainController:
             print("Press remote B and establish stationary hold before A")
             return
 
+        begin = getattr(self.cfg.custom_impl, "begin_maneuver", None)
+        if begin is not None:
+            if self._state != State.RECOVERY:
+                return
+            try:
+                with self.last_lowstate_msg_lock:
+                    begin(self, self.last_lowstate_msg)
+            except ValueError as exc:
+                print(f"PPO handstand start declined: {exc}")
+                return
         self._state = State.CUSTOM_CTRL
         print("Switching to custom controller")
 
@@ -446,7 +480,11 @@ class MainController:
                 print("Policy status: " + json.dumps(status(self)))
             except (ValueError, AttributeError) as exc:
                 print(f"Policy status unavailable: {exc}")
-        if getattr(self.cfg.custom_impl, "require_intermediate", False):
+        if getattr(self.cfg.custom_impl, "one_press_start", False):
+            print(
+                "Remote A: settle, crouch, and launch | X: emergency stop | Y: shutdown"
+            )
+        elif getattr(self.cfg.custom_impl, "require_intermediate", False):
             print("Remote B: intermediate hold | A: activate | X: cancel/recover")
             print("Remote Y: shutdown using the runner recovery path")
         else:

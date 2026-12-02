@@ -114,9 +114,31 @@ GO2_HANDSTAND_PPO_HARDWARE_CONFIRMED=1 \
   eth0 --bundle logs/policies/handstand_v1
 ```
 
-Press **B** to establish a stationary hold before **A** requests activation.
-**X** requests an emergency stop and **Y** requests shutdown. The PPO runner
-uses the training gains and timing and limits joint targets and their slew rate.
+Press **A** once from a standing `RECOVERY` pose. The runner checks that
+LowState is fresh and the robot is upright before taking control. It briefly
+holds the measured stance, ramps to a shallow crouch, and starts the policy
+after 250 ms of continuous stationary tracking. If the crouch cannot settle
+within five seconds, it requests recovery. Preparation uses the 60/5 gains
+from Unitree's public stand example, with a bounded bias to compensate for
+load-induced tracking error. The first policy command returns to the training
+gains, with target position subject to the same joint, slew, and model effort
+limits. **X** requests an emergency stop
+and **Y** requests shutdown.
+
+The PPO command loop uses 100 Hz, matching the Go2 handstand training config
+and the staff runner's default. Go2Trot has a separate 50 Hz simulation
+config. For startup validation, MuJoCo can integrate at 500 Hz while applying
+new PPO targets at 100 Hz. During the hardware test, LowState arrived near 500 Hz. Unitree's
+[public Go2 low-level stand example](https://github.com/unitreerobotics/unitree_sdk2_python/blob/master/example/go2/low_level/go2_stand_example.py)
+also uses a 2 ms command interval. The public
+[SportClient](https://github.com/unitreerobotics/unitree_sdk2/blob/main/include/unitree/robot/go2/sport/sport_client.hpp)
+exposes the built-in HandStand call, but its internal policy update rate is
+undocumented there.
+
+The runner reports the selected snapshot age, policy inference time, and
+snapshot age before publication. An expired command is discarded, with one
+retry from a fresh snapshot. A failed retry triggers recovery. The single-button
+sequence has been exercised offline and requires hardware validation.
 
 ### Hybrid controller from PR #26
 
