@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import torch
 
 from learning.utils import Logger
+from learning.utils.logger.Logger import format_scalar
 
 
 def test_logger_aggregates_finished_episodes_and_iteration_values():
@@ -94,3 +95,42 @@ def test_reward_histograms_skip_non_finite_terms_instead_of_raising():
     histograms = logger.reward_histograms()
     assert "rewards_hist/broken" not in histograms
     assert "rewards_hist/fine" in histograms
+
+
+def test_small_nonzero_values_do_not_render_as_an_ambiguous_zero():
+    """A nonzero value under 0.005 must not render as "0.00".
+
+    The regression this exists for: the learning rate starts at 1e-3 and PPO's
+    adaptive schedule moved it between 2e-5 and 2.6e-3 over a 1500-iteration
+    run, while the terminal printed "learning_rate: 0.00" the whole time. The
+    same two decimals hid the torque penalty, whose weight is 5e-6. An
+    ambiguous zero sent a real debugging session after a learning rate that
+    had never been zero.
+    """
+    # Every learning rate PPO2's lr_range admits, none of which is zero.
+    assert format_scalar(1e-3) == "1.00e-03"
+    assert format_scalar(2e-5) == "2.00e-05"
+    assert format_scalar(2.59e-3) == "2.59e-03"
+    # ...and a torque penalty.
+    assert format_scalar(-4.2e-4) == "-4.20e-04"
+
+    for v in (1e-3, 2e-5, -4.2e-4):
+        assert format_scalar(v) != "0.00", "an ambiguous zero is the bug"
+
+
+def test_exact_zero_stays_a_plain_zero():
+    """Zero is not ambiguous, so it must not acquire an exponent -- the reward
+    block is full of terms that are genuinely zero, and "0.00e+00" is noise."""
+    assert format_scalar(0.0) == "0.00"
+    assert format_scalar(-0.0) == "-0.00"
+
+
+def test_values_that_survive_two_decimals_keep_fixed_point():
+    """The change must not reformat the readable majority: rewards, losses and
+    totals all sit well above the floor and are easier to scan aligned."""
+    assert format_scalar(10.6) == "10.60"
+    assert format_scalar(-0.6) == "-0.60"
+    assert format_scalar(25.53) == "25.53"
+    # Right at the boundary, where rounding to "0.01" still carries a digit.
+    assert format_scalar(0.005) == "0.01"
+    assert format_scalar(0.0049) == "4.90e-03"

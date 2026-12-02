@@ -347,15 +347,38 @@ class Go2StandCfg(Go2Cfg):
         # spawn transient, and charges the hard stages most. The tail is
         # stage-independent and asks the right question: a recovery that takes
         # five seconds is not a handstand.
-        # 0.01, down from 0.15. At 0.15 this NEVER bound: measured across a
-        # full run it ran 0.006 to 0.052, three to twenty-four times inside
-        # the threshold, so the success criterion was "survived the horizon"
-        # alone and the curriculum promoted ten stages back to back while the
-        # policy degraded. 0.01 is where the data separates -- a healthy
-        # policy held 0.0065, a degrading one 0.0096, a failing one 0.018+ --
-        # and would have stopped promotion around stage 6, which is where
-        # quality started falling.
-        hold_attitude_error = 0.01
+        # 0.015. The history here is a bar that was first far too loose and
+        # then slightly too tight, and both failures look the same in the log
+        # -- the window rate stops tracking competence -- so read the SPREAD,
+        # not the level.
+        #
+        # At 0.15 it never bound: measured across a full run it ran 0.006 to
+        # 0.052, three to twenty-four times inside the threshold, so success
+        # meant "survived the horizon" alone and the curriculum promoted ten
+        # stages back to back while the policy degraded.
+        #
+        # 0.01 was calibrated on that same run, where a healthy policy held
+        # 0.0065 and a failing one 0.018+. That calibration did not survive
+        # re-enabling com_height: with a second objective competing for
+        # capacity the converged policy sits at 0.0105 instead, so the bar
+        # landed exactly ON the operating point. Measured deterministically at
+        # a fixed stage 1, four checkpoints 250 iterations apart read 0.62,
+        # 0.67, 0.48 and 0.75 degrees against a 0.57 degree bar, and their
+        # window rates were 10%, 17%, 94% and 2%. The gate had become a coin
+        # flip on checkpoint jitter.
+        #
+        # 0.015 is 0.86 degrees -- about 40% of headroom over the converged
+        # 0.6, enough that a review measures the policy rather than the noise.
+        # It can afford that because the bar is NO LONGER THE CROUCH GUARD:
+        # com_height prices the crouch directly and upstream, at -0.43 by
+        # 0.324 m, which is what this threshold was being stretched to catch
+        # indirectly. It still rejects the failure mode it was introduced for
+        # by 17x -- the motionless 15 degree lean reads 0.26 chord.
+        #
+        # If it needs tightening again, tighten attitude_tolerance or raise
+        # balance_attitude first and let the policy get better, rather than
+        # moving the bar down onto wherever it already sits.
+        hold_attitude_error = 0.015
         hold_fraction = 0.5
 
         # Consecutive qualifying reviews before a promotion. Demotion still

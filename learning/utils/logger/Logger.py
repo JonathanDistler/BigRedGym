@@ -8,6 +8,27 @@ from .EpisodicLogs import EpisodicLogs
 from .PerIterationLogs import PerIterationLogs
 from .TimeKeeper import TimeKeeper
 
+# Below this a two-decimal rendering is all zeros and carries no information.
+_FIXED_POINT_FLOOR = 0.005
+
+
+def format_scalar(v):
+    """Render one logged number: fixed point where that says something,
+    scientific where it does not.
+
+    Two decimals alone turn every nonzero value under 0.005 into "0.00",
+    which is indistinguishable both from a real zero and from every other
+    small value. The learning rate starts at 1e-3, so it printed "0.00" for
+    whole runs -- including one where PPO's adaptive schedule was moving it
+    between 2e-5 and 2.6e-3, and the ambiguous zero sent a debugging session
+    after a learning rate that had never been zero. The torque penalty, at
+    5e-6 weight, was never legible either.
+
+    Exact zero keeps the plain "0.00": it is not ambiguous, and the reward
+    block is full of terms that are genuinely zero.
+    """
+    return f"{v:.2f}" if v == 0.0 or abs(v) >= _FIXED_POINT_FLOOR else f"{v:.2e}"
+
 
 class Logger:
     def __init__(self):
@@ -125,7 +146,7 @@ class Logger:
             if v is None:
                 log_string += f"{key:>{pad}}: {append}\n"
             else:
-                log_string += f"{key:>{pad}}: {v:.2f} {append}\n"
+                log_string += f"{key:>{pad}}: {format_scalar(v)} {append}\n"
 
         def separator(subtitle="", marker="-"):
             nonlocal log_string

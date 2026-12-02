@@ -655,7 +655,9 @@ def test_an_upright_hold_still_passes():
     # 0.35 degrees: what a healthy policy actually held over a full run was
     # 0.0062 chord, so the gate must pass that comfortably or it blocks
     # everything. Two degrees used to pass and no longer does -- the
-    # threshold is 0.57 degrees now, which is the point.
+    # threshold is 0.86 degrees now, which is the point. It sat at 0.57 for
+    # one run and that was measurably too tight: the converged policy read
+    # 0.6, so the gate turned into a coin flip on checkpoint jitter.
     upright = 2.0 * math.sin(math.radians(0.35) / 2.0)
     assert upright < Go2StandCfg.curriculum.hold_attitude_error
 
