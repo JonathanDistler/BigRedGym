@@ -92,6 +92,11 @@ def make_train_parser():
         action="store_true",
         help="Enable staged sensor and actuator perturbations for go2handstand",
     )
+    parser.add_argument(
+        "--handstand-four-foot",
+        action="store_true",
+        help="Train standing-only handstands with friction and PD randomization.",
+    )
     parser.add_argument("--headless", action="store_true", default=False)
     # wandb
     parser.add_argument("--disable_wandb", action="store_true", default=False)
@@ -123,9 +128,10 @@ def setup(args=None, env_cfg=None, train_cfg=None):
     elif args.original_cfg:
         raise ValueError("original_cfg cannot be combined with supplied configs")
 
-    if getattr(args, "handstand_robustness", False):
+    four_foot = getattr(args, "handstand_four_foot", False)
+    if getattr(args, "handstand_robustness", False) or four_foot:
         if args.task != "go2handstand":
-            raise ValueError("--handstand-robustness requires --task go2handstand")
+            raise ValueError("Handstand profiles require --task go2handstand")
         env_cfg.robustness.enabled = True
         env_cfg.control.desired_sim_frequency = 500
         env_cfg.env.episode_length_s = 12
@@ -135,6 +141,17 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         train_cfg.critic.reward.weights.handstand_front_push = 0.15
         train_cfg.critic.reward.weights.handstand_slip = 0.35
         train_cfg.runner.max_iterations = 6000
+
+    if four_foot:
+        env_cfg.robustness.four_foot_only = True
+        env_cfg.handstand_curriculum.pitch_degrees = [0.0] * 6
+        env_cfg.handstand_curriculum.replay_fraction = 0.0
+        env_cfg.handstand_curriculum.standing_fraction = 0.0
+        env_cfg.handstand_curriculum.ground_clearance = -0.0005
+        env_cfg.domain_randomization.startup.contact_friction_range = (
+            env_cfg.robustness.friction_range
+        )
+        train_cfg.critic.obs = list(train_cfg.critic.obs) + ["handstand_grf_obs"]
 
     # Apply CLI overrides
     if args.num_envs is not None:
@@ -194,7 +211,8 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         backend=args.backend,
     )
 
-    randomize_episode_counters(env)
+    if not getattr(env, "four_foot_randomization", False):
+        randomize_episode_counters(env)
 
     policy_runner = task_registry.make_alg_runner(env, train_cfg)
 

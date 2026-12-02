@@ -160,6 +160,33 @@ The run folder is under `logs/go2handstand/`. Curriculum progress is restored
 from the saved checkpoint. For a smoke test, add `--max_iterations 1` and select
 CPU with a small `--num_envs` batch.
 
+### Four-foot-only domain randomization
+
+```bash
+uv run --frozen --extra gpu python scripts/train.py --task go2handstand \
+  --handstand-four-foot --backend mujoco --device cuda:0 --num_envs 512 \
+  --headless --disable_wandb --seed 4110 --run_name four_foot_dr \
+  --save_interval 100
+```
+
+Every episode starts from an upright, grounded four-foot stance with varied
+crouch depth, ground position, and yaw. Success-based progression widens
+friction and PD variation while retaining four-foot starts. At the hardest
+level, each episode samples friction from 0.3–1.2 and independently samples
+per-joint Kp and Kd scales from 0.75–1.25 and 0.60–1.40. Proprioceptive and
+ground-reaction-force (GRF) noise apply to 20% of episodes. Up to 10% of later
+episodes receive one small lateral velocity disturbance. GRF is critic-only
+and the physical contact rewards always use true simulator forces. Start a
+fresh run because this profile adds critic inputs. To resume a run from this
+profile, pass the same profile flag and add `--resume --load_run <run-folder>`.
+
+Unitree's [public Go2 velocity policy configuration](https://github.com/unitreerobotics/unitree_rl_lab/blob/main/source/unitree_rl_lab/unitree_rl_lab/tasks/locomotion/robots/go2/velocity_env_cfg.py)
+trains locomotion in Isaac Lab, randomizes friction at simulator startup, resets
+base pose, corrupts proprioception, and applies periodic pushes. This handstand
+profile samples friction and PD gains per episode in MuJoCo and uses occasional
+noise. Unitree's published velocity task does not describe the built-in
+HandStand controller's training.
+
 # Testing
 
 To test your policy in simulation, run ```scripts/play.py```:

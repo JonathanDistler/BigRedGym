@@ -192,6 +192,14 @@ class HandstandCurriculum:
             joints[standing, :, 2] = joints.new_tensor(robust.handoff_calf) - (
                 2 * crouch[standing, None]
             )
+            if getattr(robust, "four_foot_only", False):
+                # Common leg extension preserves four simultaneous ground contacts.
+                thigh = 0.66 + 0.14 * torch.rand(count, device=self.device)
+                joints[:, :, 1] = thigh[:, None]
+                joints[:, :, 2] = -2 * thigh[:, None]
+                quat = quat_from_euler_xyz(
+                    torch.zeros_like(yaw), torch.zeros_like(yaw), yaw
+                )
         # FK for Go2's equal-link legs, with zero hip abduction.
         thigh, calf = joints[:, :, 1], joints[:, :, 2]
         feet = torch.zeros(count, 4, 3, device=self.device)
@@ -202,6 +210,8 @@ class HandstandCurriculum:
         feet[:, :, 2] = -LEG_LENGTH * (thigh.cos() + (thigh + calf).cos())
         world_feet = quat_apply(quat[:, None, :].expand(-1, 4, -1), feet)
         root = torch.zeros(count, 13, device=self.device)
+        if getattr(getattr(self.cfg, "robustness", None), "four_foot_only", False):
+            root[:, :2] = 0.6 * torch.rand(count, 2, device=self.device) - 0.3
         root[:, 2] = FOOT_RADIUS + c.ground_clearance - world_feet[:, :, 2].amin(dim=1)
         root[:, 3:7] = quat
         velocity_noise = self._curriculum_velocity[table_ids].clone()
@@ -213,7 +223,11 @@ class HandstandCurriculum:
         self.dof_pos[ids[:, None], self.actuated_dof_indices] = joints.flatten(1)
         self.dof_vel[ids] = 0
         if getattr(self, "robustness_enabled", False):
-            noise = self.cfg.robustness.handoff_velocity_jitter
+            noise = (
+                0.0
+                if getattr(self.cfg.robustness, "four_foot_only", False)
+                else self.cfg.robustness.handoff_velocity_jitter
+            )
             velocity = (2 * torch.rand_like(joints) - 1) * noise
             self.dof_vel[ids[:, None], self.actuated_dof_indices] = (
                 velocity * standing[:, None, None]

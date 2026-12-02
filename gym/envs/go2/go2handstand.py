@@ -19,6 +19,13 @@ class Go2Handstand(HandstandCurriculum, Go2):
         self._init_handstand_curriculum()
         robust = getattr(self.cfg, "robustness", None)
         self.robustness_enabled = robust is not None and robust.enabled
+        self.four_foot_randomization = self.robustness_enabled and getattr(
+            robust, "four_foot_only", False
+        )
+        if self.four_foot_randomization:
+            self._push_step = torch.full(
+                (self.num_envs,), -1, device=self.device, dtype=torch.long
+            )
         if self.robustness_enabled:
             self._takeoff_progress = torch.zeros(self.num_envs, device=self.device)
             self._takeoff_progress_reward = torch.zeros_like(self._takeoff_progress)
@@ -54,7 +61,8 @@ class Go2Handstand(HandstandCurriculum, Go2):
             standing = reset_mask & (self._reset_stage == 0)
             previous = target.new_tensor(self.cfg.robustness.handoff_previous_target)
             nominal = self.default_dof_pos.index_select(1, self.actuated_dof_indices)
-            target[standing] = (previous - nominal)[0]
+            if not self.four_foot_randomization:
+                target[standing] = (previous - nominal)[0]
             self._applied_target[reset_mask] = target[reset_mask]
             self._takeoff_progress[reset_mask] = self.projected_gravity[
                 reset_mask, 0
@@ -71,13 +79,59 @@ class Go2Handstand(HandstandCurriculum, Go2):
         cfg = self.cfg.robustness
         level = cfg.noise_multiplier[self.curriculum_level]
         self._sensor_noise_level[mask] = level
-        self._sensor_bias[mask] = torch.randn_like(self._sensor_bias[mask]) * level
+        if self.four_foot_randomization:
+            self._randomize_four_foot_episode(mask, level)
+        self._sensor_bias[mask] = (
+            torch.randn_like(self._sensor_bias[mask]) * self._sensor_noise_level[mask]
+        )
         self._sensor_previous_valid[mask] = False
+        if self.four_foot_randomization:
+            return
         for gains in (self.p_gains, self.d_gains):
             factor = 1 + (2 * torch.rand_like(gains[mask]) - 1) * (
                 level * cfg.max_gain_variation
             )
             gains[mask] *= factor
+
+    def _randomize_four_foot_episode(self, mask, level):
+        cfg = self.cfg.robustness
+        ids = mask.nonzero(as_tuple=True)[0]
+        if ids.numel() == 0:
+            return
+        # Narrow but nonzero variation at the entry level.
+        severity = 0.4 + 0.6 * level
+        low, high = cfg.friction_range
+        friction = 0.75 + severity * (
+            low + (high - low) * torch.rand(ids.numel(), device=self.device) - 0.75
+        )
+        self._backend.set_contact_friction(ids, friction)
+        for name, bounds in (
+            ("p_gains", cfg.kp_scale_range),
+            ("d_gains", cfg.kd_scale_range),
+        ):
+            low, high = bounds
+            size = self.domain_randomizer.episode_scale(name).shape
+            scales = 1 + severity * (
+                low + (high - low) * torch.rand(size, device=self.device) - 1
+            )
+            self.domain_randomizer.set_episode_scale(name, mask, scales)
+        noisy = torch.rand(ids.numel(), device=self.device) < cfg.noisy_episode_fraction
+        self._sensor_noise_level[ids, 0] = noisy * severity
+        pushed = (
+            torch.rand(ids.numel(), device=self.device)
+            < cfg.push_episode_fraction * level
+        )
+        steps = torch.randint(
+            round(2 / self.dt), round(5 / self.dt), (ids.numel(),), device=self.device
+        )
+        self._push_step[ids] = torch.where(pushed, steps, -1)
+
+    @property
+    def handstand_grf_obs(self):
+        # Critic-only vertical load measurement. Physics and rewards retain true forces.
+        loads = self._handstand_loads()
+        noise = self.cfg.robustness.grf_noise_std_bw * self._sensor_noise_level
+        return (loads + noise * torch.randn_like(loads)).clamp(min=0)
 
     def corrupt_actor_observation(self, names, observation):
         cfg = self.cfg.robustness
@@ -218,6 +272,16 @@ class Go2Handstand(HandstandCurriculum, Go2):
 
     def _pre_decimation_step(self):
         super()._pre_decimation_step()
+        if self.four_foot_randomization:
+            pushed = self.episode_length_buf == self._push_step
+            if pushed.any():
+                magnitude = self.cfg.robustness.push_delta_v
+                delta = (
+                    2 * torch.rand_like(self.root_states[pushed, 7:9]) - 1
+                ) * magnitude
+                self.root_states[pushed, 7:9] += delta
+                self._push_step[pushed] = -1
+                self._backend.set_all_root_states()
         if self.robustness_enabled:
             nominal = self.default_dof_pos.index_select(1, self.actuated_dof_indices)
             low, high = self._target_bounds.T

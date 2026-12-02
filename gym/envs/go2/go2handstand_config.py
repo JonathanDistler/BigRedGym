@@ -28,6 +28,14 @@ class Go2HandstandCfg(Go2Cfg):
 
     class robustness:
         enabled = False
+        four_foot_only = False
+        friction_range = [0.3, 1.2]
+        kp_scale_range = [0.75, 1.25]
+        kd_scale_range = [0.60, 1.40]
+        noisy_episode_fraction = 0.20
+        grf_noise_std_bw = 0.04
+        push_episode_fraction = 0.10
+        push_delta_v = 0.15
         # At each reset level: raw sensor RMS and per-episode bias are scaled
         # together. Packet repeats retain the previous sensor sample for one read.
         noise_multiplier = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
