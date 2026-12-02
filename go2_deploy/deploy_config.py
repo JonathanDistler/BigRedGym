@@ -70,6 +70,9 @@ class DeployConfig:
         # Set by policy_bundle.load_bundle(): the bundle's deploy_meta.json
         self.bundle_meta = None
 
+        configure = getattr(self.custom_impl, "configure_deploy", None)
+        if configure is not None:
+            configure(self)
         self.validate()
 
     def obs_dim(self):

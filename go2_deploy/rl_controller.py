@@ -74,6 +74,9 @@ def setup_actor(run_name=None, deploy_cfg=None):
             headless=True,
             backend=select_backend(env_cfg, "cpu"),
         )
+        validate = getattr(deploy_cfg.custom_impl, "validate_training_config", None)
+        if validate is not None:
+            validate(deploy_cfg, env, train_cfg)
         runner = task_registry.make_alg_runner(env, train_cfg)
         print(f"Loading model from: {checkpoint}")
         runner.load(str(checkpoint))

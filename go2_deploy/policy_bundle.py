@@ -71,6 +71,8 @@ def export_bundle(actor, cfg, out_dir, provenance=None):
         "obs_sizes": {obs: cfg.obs_sizes[obs] for obs in cfg.obs_vector},
         "scaling": _scaling_snapshot(cfg),
         "default_dof_pos": _as_number_or_list(cfg.default_dof_pos),
+        "ctrl_freq": cfg.ctrl_freq,
+        "exp_moving_avg": cfg.exp_moving_avg,
         "kp": cfg.kp,
         "kd": cfg.kd,
         "command_limits": dict(cfg.command_limits),
@@ -117,6 +119,9 @@ def config_from_meta(meta, custom_impl=None):
             raise KeyError(f"bundle has no scaling for '{key}'")
     cfg.DeployScaling = type("DeployScaling", (), dict(scaling))
 
+    # Optional per-bundle timing. Old bundles keep their current defaults.
+    cfg.ctrl_freq = meta.get("ctrl_freq", cfg.ctrl_freq)
+    cfg.exp_moving_avg = meta.get("exp_moving_avg", cfg.exp_moving_avg)
     cfg.bundle_meta = meta
     cfg.validate()
     return cfg
@@ -131,7 +136,11 @@ def load_bundle(bundle_dir, custom_impl=None):
     if _sha256(policy_path) != meta["policy_sha256"]:
         raise ValueError(f"{policy_path} does not match the hash in {META_FILE}")
 
+    # Bundles exported by the original hybrid runner used the training task name.
+    if meta["task_name"] == "go2handstand" and "handstand_fk_sha256" in meta:
+        meta["task_name"] = "go2handstand_hybrid"
     cfg = config_from_meta(meta, custom_impl)
+    cfg.bundle_dir = os.path.abspath(bundle_dir)
     if cfg.obs_dim() != meta["num_obs"]:
         raise ValueError(
             f"obs_vector adds up to {cfg.obs_dim()} values, "
@@ -144,4 +153,8 @@ def load_bundle(bundle_dir, custom_impl=None):
     if action.shape != (NUM_ACTIONS,):
         raise ValueError(f"policy output shape {tuple(action.shape)} != (12,)")
 
+    cfg.loaded_policy = policy
+    prepare = getattr(cfg.custom_impl, "prepare_runtime", None)
+    if prepare is not None:
+        cfg.custom_runtime = prepare(cfg)
     return policy, cfg

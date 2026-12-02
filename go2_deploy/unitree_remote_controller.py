@@ -143,16 +143,28 @@ class RCHandler:
         self.ABXY_on = True
 
     def _process_input(self):
+        requires_hold = getattr(
+            self.controller.cfg.custom_impl, "require_intermediate", False
+        )
         if self.ABXY_on:
             if self.rc.X == [1, 0]:
                 self.controller.request_emergency_stop()
                 return
-            # if self.rc.Y == [1, 0]:
-            #     self.controller.request_recovery()
-            # elif self.rc.B == [1, 0]:
-            #    self.controller.request_intermediate()
+            elif requires_hold and self.rc.Y == [1, 0]:
+                self.controller.request_shutdown()
+                return
+            elif requires_hold and self.rc.B == [1, 0]:
+                self.controller.request_intermediate()
+                return
             elif self.rc.A == [1, 0]:
+                if requires_hold and self.controller._state != State.INTERMEDIATE:
+                    print("Press remote B and establish stationary hold before A")
+                    return
                 self.controller.request_custom_ctrl()
+                return
+
+        if getattr(self.controller.cfg.custom_impl, "fixed_gains", False):
+            return
 
         if self.rc.Up == [1, 0]:
             self.controller.kp_mult += 0.1

@@ -103,10 +103,10 @@ For a one-iteration CPU smoke test, use `--device cpu --num_envs 16
 --max_iterations 1 --save_interval 1`. Training initializes a fresh policy
 and writes checkpoints and config snapshots under `logs/go2handstand/`.
 
-The trained PPO actor uses the observation and action layout defined here.
-Hardware deployment of this actor needs a matching deployment configuration
-and supervised validation. The hybrid replay bundle in PR #26 uses a separate
-controller interface.
+Export the trained actor with
+`uv run --frozen python scripts/export_go2_policy.py --task go2handstand --name handstand_v1`.
+See [Go2 handstand course testing](README_DEPLOY.md#go2-handstand-course-testing)
+for run selection, bundle loading, and supervised deployment.
 
 # Testing
 

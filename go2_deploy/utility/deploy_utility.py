@@ -110,6 +110,11 @@ def target_pos_to_action(main_controller, target_pos):
 # Adds the static default posture and maps targets to Unitree motor order.
 def action_to_lowcmd(main_controller, action_qgym_convention, kp_mult=1.0, kd_mult=1.0):
     target_pos_qgym = action_to_target_pos(main_controller, action_qgym_convention)
+    bound = getattr(main_controller.cfg.custom_impl, "bound_command", None)
+    if bound is not None:
+        target_pos_qgym = bound(
+            main_controller, action_qgym_convention, kp_mult=kp_mult, kd_mult=kd_mult
+        )
     target_pos = target_pos_qgym[QGYM_TO_UNITREE_JOINT_IDX]
 
     lowcmd = main_controller.default_lowcmd

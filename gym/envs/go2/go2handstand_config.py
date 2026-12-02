@@ -51,7 +51,7 @@ class Go2HandstandCfg(Go2Cfg):
 
 class Go2HandstandRunnerCfg(Go2RunnerCfg):
     class actor(Go2RunnerCfg.actor):
-        obs = Go2RunnerCfg.actor.obs + ["handstand_stage_obs"]
+        obs = [name for name in Go2RunnerCfg.actor.obs if name != "commands"]
 
     class critic(Go2RunnerCfg.critic):
         obs = Go2RunnerCfg.critic.obs + ["handstand_stage_obs"]
