@@ -86,6 +86,28 @@ For example, `--task go2trot --run_name tracking_trial` saves to
 `logs/go2trot/<timestamp>_tracking_trial/` and uses `<timestamp>_tracking_trial`
 as the W&B display name. Use `--experiment_name` to change the parent folder.
 
+## Train the Go2 handstand from scratch
+
+`go2handstand` is registered with the standard trainer. Its
+[environment and PPO configuration](gym/envs/go2/go2handstand_config.py)
+defines the observation layout, rewards, and reset curriculum. Training starts
+with randomized near-handstand resets and advances toward standing resets
+based on sustained front-foot balance in completed episodes.
+
+```bash
+uv run --frozen scripts/train.py --task go2handstand --backend mujoco \
+  --device cuda:0 --headless --seed 4110 --disable_wandb
+```
+
+For a one-iteration CPU smoke test, use `--device cpu --num_envs 16
+--max_iterations 1 --save_interval 1`. Training initializes a fresh policy
+and writes checkpoints and config snapshots under `logs/go2handstand/`.
+
+The trained PPO actor uses the observation and action layout defined here.
+Hardware deployment of this actor needs a matching deployment configuration
+and supervised validation. The hybrid replay bundle in PR #26 uses a separate
+controller interface.
+
 # Testing
 
 To test your policy in simulation, run ```scripts/play.py```:
