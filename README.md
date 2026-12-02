@@ -103,6 +103,16 @@ For a one-iteration CPU smoke test, use `--device cpu --num_envs 16
 --max_iterations 1 --save_interval 1`. Training initializes a fresh policy
 and writes checkpoints and config snapshots under `logs/go2handstand/`.
 
+To watch a run in the MuJoCo CPU viewer, use:
+
+```bash
+uv run --frozen scripts/play.py --task go2handstand --device cpu --num_envs 1
+```
+
+Playback starts from standing and resets after a fall or timeout. Add
+`--handstand_reset curriculum` to preview the curriculum level saved in the
+checkpoint, or `--load_run <run-folder>` to select a specific training run.
+
 Export the trained actor with
 `uv run --frozen python scripts/export_go2_policy.py --task go2handstand --name handstand_v1`.
 See [Go2 handstand course testing](README_DEPLOY.md#go2-handstand-course-testing)

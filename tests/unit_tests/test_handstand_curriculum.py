@@ -170,6 +170,19 @@ def test_checkpoint_restores_curriculum_and_handles_old_checkpoints(env, tmp_pat
     runner.load(tmp_path / "old.pt")
     assert env.curriculum_level == 3
 
+    # Playback must be able to step after reset in load_training_state_dict
+    # creates inference tensors. A one-step episode also exercises playback reset.
+    from scripts.play import play
+
+    env.max_episode_length = 1
+    playback = SimpleNamespace(
+        actor_cfg={"actions": ["dof_pos_target"], "disable_actions": False},
+        get_inference_actions=lambda: torch.zeros(env.num_envs, 12),
+        set_actions=lambda names, actions, disabled: env.set_states(names, actions),
+    )
+    play(env, playback)
+    assert torch.all(env.episode_length_buf == 0)
+
 
 def test_disabled_curriculum_starts_standing(env):
     env.cfg.handstand_curriculum.enabled = False

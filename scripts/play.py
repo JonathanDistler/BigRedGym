@@ -47,6 +47,12 @@ def get_play_args(argv=None):
         action="store_true",
         help="Load environment and runner configs saved with the selected run.",
     )
+    parser.add_argument(
+        "--handstand_reset",
+        choices=["standing", "curriculum"],
+        default="standing",
+        help="Start from standing or the checkpoint's handstand curriculum level.",
+    )
     parser.add_argument("--headless", action="store_true", default=False)
     parser.add_argument(
         "--backend",
@@ -88,12 +94,16 @@ def setup(args):
 
     # Play-time overrides — small batch, long episodes, no pushes.
     env_cfg.env.num_envs = args.num_envs
-    env_cfg.env.episode_length_s = 50
+    handstand = hasattr(env_cfg, "handstand_curriculum")
+    if handstand:
+        env_cfg.handstand_curriculum.enabled = args.handstand_reset == "curriculum"
+    else:
+        env_cfg.env.episode_length_s = 50
+        env_cfg.init_state.reset_mode = "reset_to_basic"
     if hasattr(env_cfg, "commands"):
         env_cfg.commands.resampling_time = 9999
     if hasattr(env_cfg, "push_robots"):
         env_cfg.push_robots.toggle = False
-    env_cfg.init_state.reset_mode = "reset_to_basic"
     if hasattr(env_cfg, "viewer"):
         env_cfg.viewer.show_ui = args.viewer_ui
 
@@ -130,7 +140,9 @@ def setup(args):
     return env, runner
 
 
+@torch.inference_mode()
 def play(env, runner):
+    handstand = hasattr(env.cfg, "handstand_curriculum")
     n_steps = 10 * int(env.max_episode_length)
     for _ in range(n_steps):
         runner.set_actions(
@@ -140,6 +152,10 @@ def play(env, runner):
         )
         env.step()
         env.check_exit()
+        if handstand:
+            reset_mask = env.terminated | env.timed_out
+            if reset_mask.any():
+                env._reset_idx(reset_mask)
 
 
 if __name__ == "__main__":
@@ -157,7 +173,10 @@ if __name__ == "__main__":
                 "WARNING: the MuJoCo warp (GPU) backend has no interactive viewer "
                 "— nothing will render. Use --device cpu for playback."
             )
-        if args.keyboard and hasattr(env, "commands") and not args.headless:
+        has_teleop = hasattr(env, "commands") and not hasattr(
+            env.cfg, "handstand_curriculum"
+        )
+        if args.keyboard and has_teleop and not args.headless:
             # Each viewer has its own input model: MuJoCo dispatches key
             # events via a callback, vlearn polls key state per frame.
             if args.backend == "vsim":
@@ -172,7 +191,7 @@ if __name__ == "__main__":
                 )
 
                 MujocoKeyboardInterface(env)
-        if hasattr(env, "commands") and not args.headless:
+        if has_teleop and not args.headless:
             # Same indicators, different drawing primitives per viewer.
             if args.backend == "vsim":
                 from gym.utils.interfaces.VsimCommandVisualizer import (
