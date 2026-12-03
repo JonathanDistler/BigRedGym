@@ -57,41 +57,14 @@ GRAVITY = 9.81
 
 
 class Go2Stand(Go2):
-    # Picked up by the runner's logger so the stage trace reaches vitals.jsonl
-    # and wandb. Without it a curriculum run is uninterpretable: the one thing
-    # worth knowing is which lean the policy stalled at.
-    #
-    # stage_max against stage is how far the curriculum overshot before
-    # correcting, i.e. whether the hysteresis is earning its keep.
-    # review_episodes is a self-check on the gate itself: it should read about
-    # cfg.curriculum.review_episodes, and a much larger number means episodes
-    # are arriving in bursts far bigger than the rollout budget implies.
-    # curriculum_hold_error is the headline for a run: the mean attitude error
-    # of the episodes that SURVIVED, in chord units, directly comparable to
-    # cfg.curriculum.hold_attitude_error. Read it next to
-    # curriculum_survival_rate -- with no survivors it reads 0.0, which is the
-    # empty mean and not a perfectly upright robot. And the gap between
-    # curriculum_survival_rate (the OLD criterion, survival alone) and
-    # curriculum_window_rate (survival AND upright) is literally what fraction
-    # of this policy's success is leaning.
-    #
-    # com_height is here despite being unweighted, and it is the one to read
-    # first on the next run. A policy measured after the switch to the
-    # logarithmic tail had folded to 0.319 m against a 0.581 nominal -- 45%
-    # down -- while every logged reward looked reasonable, and finding that
-    # took replaying a checkpoint because nothing in vitals could show it.
-    # The logger means any multi-element tensor, so the bare buffer works.
+    # Iteration snapshots track progress. Completed windows are logged separately.
     log_categories = {
         "stand": [
             "com_height",
             "curriculum_stage",
             "curriculum_stage_max",
-            "curriculum_window_rate",
             "curriculum_good_reviews",
-            "curriculum_survival_rate",
-            "curriculum_hold_error",
             "curriculum_reviews",
-            "curriculum_review_episodes",
         ]
     }
 
@@ -247,6 +220,7 @@ class Go2Stand(Go2):
         self.curriculum_survival_rate = 0.0
         self.curriculum_hold_error = 0.0
         self.curriculum_reviews = 0
+        self.curriculum_review_records = []
         self.curriculum_review_episodes = 0.0
         self._window_successes = 0.0
         self._window_survivals = 0.0
@@ -474,6 +448,10 @@ class Go2Stand(Go2):
         )
         self.curriculum_reviews += 1
         self.curriculum_review_episodes = self._window_episodes
+        evaluated_stage = self.curriculum_stage
+        episodes = int(self._window_episodes)
+        survivors = int(self._window_survivals)
+        successes = int(self._window_successes)
         self._open_window()
 
         # Promotion needs CONSECUTIVE good reviews; demotion acts on one.
@@ -503,6 +481,21 @@ class Go2Stand(Go2):
             and self.curriculum_stage > 0
         ):
             self._change_stage(-1)
+
+        self.curriculum_review_records.append(
+            {
+                "review_id": self.curriculum_reviews,
+                "control_step": self.common_step_counter,
+                "evaluated_stage": evaluated_stage,
+                "resulting_stage": self.curriculum_stage,
+                "episodes": episodes,
+                "survivors": survivors,
+                "successes": successes,
+                "survival_rate": self.curriculum_survival_rate,
+                "success_rate": self.curriculum_window_rate,
+                "hold_error": self.curriculum_hold_error if survivors else None,
+            }
+        )
 
     def reset_to_curriculum(self, reset_mask):
         """Spawn on the current stage's energy manifold.

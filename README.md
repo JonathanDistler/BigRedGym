@@ -86,6 +86,12 @@ For example, `--task go2trot --run_name tracking_trial` saves to
 `logs/go2trot/<timestamp>_tracking_trial/` and uses `<timestamp>_tracking_trial`
 as the W&B display name. Use `--experiment_name` to change the parent folder.
 
+For `go2stand`, use `curriculum_reviews.jsonl` in the run directory to
+analyze completed curriculum reviews. Each row gives the stage evaluated,
+the resulting stage, the control step, and the episode counts. Hold error
+is `null` when no episodes survived. Use `vitals.jsonl` to track the active
+stage across iterations.
+
 # Testing
 
 To test your policy in simulation, run ```scripts/play.py```:
