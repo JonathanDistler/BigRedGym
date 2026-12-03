@@ -180,6 +180,25 @@ def _(
 
 
 @app.cell
+def _(repo):
+    checkpoints = (
+        path for path in (repo / "logs").glob("go2stand_sweep_*/*/model_*.pt")
+        if path.stem.removeprefix("model_").isdigit()
+    )
+    latest = max(
+        checkpoints,
+        key=lambda path: (path.stat().st_mtime_ns, int(path.stem.split("_")[-1])),
+        default=None,
+    )
+    if latest is None:
+        print(f"No completed checkpoint found under {repo / 'logs'}")
+    else:
+        print(f"Latest checkpoint: {latest.resolve()}")
+        print(f"Run directory: {latest.parent.resolve()}")
+    return
+
+
+@app.cell
 def _(mo):
     package_button = mo.ui.run_button(label="Package latest sweep")
     package_button
