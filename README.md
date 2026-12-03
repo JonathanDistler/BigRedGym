@@ -231,11 +231,32 @@ To continue a compatible four-foot run, append `--resume --load_run <run-folder>
 iteration. The profile uses the same actor and critic shapes as the
 four-foot capture profile.
 
-On reset, the profile varies crouch, stance length, heading, friction, and PD
-gains. It samples gain changes both jointly across the robot and independently
-by joint. A minority of episodes receive sensor corruption. A later-level
-push is eligible only after half a second of stable support. Push magnitude
-grows with level, while the same hold criterion is used to monitor progression.
+The fresh run starts at level 0. Promotion requires two consecutive batches
+with at least 70% success on the current hold target, with at least 128
+eligible completed episodes per batch. Six levels increase the hold target,
+ground variation, and starting roll/pitch together. The angle caps apply
+independently to roll and pitch while yaw spans a full turn.
+
+| Level | Continuous hold | Friction | Kp scale | Kd scale | Roll/pitch cap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.5 s | 0.45–1.11 | 0.85–1.15 | 0.76–1.24 | 0° |
+| 1 | 1 s | 0.41–1.16 | 0.83–1.17 | 0.73–1.27 | 1° |
+| 2 | 2 s | 0.37–1.21 | 0.81–1.19 | 0.70–1.30 | 2° |
+| 3 | 3 s | 0.33–1.25 | 0.79–1.21 | 0.66–1.34 | 3° |
+| 4 | 4 s | 0.29–1.30 | 0.77–1.23 | 0.63–1.37 | 4° |
+| 5 | 5 s | 0.25–1.35 | 0.75–1.25 | 0.60–1.40 | 6° |
+
+Reset leg geometry compensates for body tilt so the four feet start at a
+common floor height. If the sampled pose exceeds joint limits or leg reach,
+the reset uses the corresponding level-body stance. The profile samples
+both shared and independent PD gain changes across episodes. About 10% of
+episodes receive sensor corruption. Later levels schedule pushes in up to
+10% of episodes. A push waits for 0.5 seconds of continuous hold.
+
+Use the printed curriculum level and hold-success rate to track progress.
+If training stalls, inspect takeoff, capture and sustained hold separately
+before widening the ranges. Reload the full run checkpoint to continue the
+curriculum state.
 
 Generate a fixed evaluation manifest and reuse it for all candidates. Each
 entry specifies a seeded four-foot stance, friction, correlated Kp/Kd scales,
@@ -249,6 +270,12 @@ uv run --frozen python -m scripts.handstand_domains \
   --manifest output/transfer/domains.json --seed 420042 --trials 24 \
   --checkpoint logs/go2handstand/<run-folder>/model_6000.pt \
   --report output/transfer/model_6000.json
+
+# Independently score roll/pitch robustness with a fresh manifest path.
+uv run --frozen python -m scripts.handstand_domains \
+  --manifest output/transfer/tilted_domains.json --seed 420043 --trials 24 \
+  --tilted-starts --checkpoint logs/go2handstand/<run-folder>/model_6000.pt \
+  --report output/transfer/model_6000_tilted.json
 
 uv run --frozen python -m scripts.export_go2_policy --task go2handstand \
   --run_name <run-folder> --checkpoint 6000 --name handstand_transfer

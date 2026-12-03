@@ -235,3 +235,29 @@ def test_robustness_holds_only_sensors_and_resets_the_packet_cache():
         assert torch.isfinite(env._reward_handstand_takeoff_progress()).all()
     finally:
         backend.close()
+
+
+def test_transfer_reset_adds_tilt_and_keeps_feet_coplanar():
+    cfg, train = Go2HandstandCfg(), Go2HandstandRunnerCfg()
+    cfg.env.num_envs = 16
+    cfg.seed = 17
+    cfg.robustness.enabled = True
+    cfg.robustness.four_foot_only = True
+    cfg.robustness.transfer_enabled = True
+    cfg.handstand_curriculum.pitch_degrees = [0.0] * 6
+    cfg.handstand_curriculum.replay_fraction = 0
+    cfg.handstand_curriculum.standing_fraction = 0
+    cfg.handstand_curriculum.ground_clearance = -0.0005
+    task_registry.convert_frequencies_to_params(cfg, train)
+    backend = MuJocoCPUBackend()
+    try:
+        env = Go2Handstand(cfg, "cpu", True, backend)
+        assert env.projected_gravity[:, :2].abs().max() < 0.001
+        env.curriculum_level = 5
+        env._reset_idx(torch.ones(cfg.env.num_envs, dtype=torch.bool))
+        assert env.projected_gravity[:, :2].abs().max() > 0.04
+        for data in backend._datas:
+            feet = [data.body(f"{leg}_foot").xpos[2] for leg in ("FL", "FR", "RL", "RR")]
+            assert max(feet) - min(feet) < 0.002
+    finally:
+        backend.close()

@@ -34,6 +34,7 @@ class Go2HandstandCfg(Go2Cfg):
         friction_range = [0.25, 1.35]
         crouch_thigh_range = [0.56, 0.92]
         stance_sweep_max = 0.14
+        transfer_start_tilt_deg = [0.0, 1.0, 2.0, 3.0, 4.0, 6.0]
         hold_seconds_by_level = [0.5, 1.0, 2.0, 3.0, 4.0, 5.0]
         kp_scale_range = [0.75, 1.25]
         kd_scale_range = [0.60, 1.40]

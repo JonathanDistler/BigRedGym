@@ -216,6 +216,34 @@ class HandstandCurriculum:
                 quat = quat_from_euler_xyz(
                     torch.zeros_like(yaw), torch.zeros_like(yaw), yaw
                 )
+                if robust.transfer_enabled:
+                    # Vary roll and pitch while keeping the four feet coplanar.
+                    tilt_limit = math.radians(robust.transfer_start_tilt_deg[level])
+                    roll = (2 * torch.rand(count, device=self.device) - 1) * tilt_limit
+                    pitch = (2 * torch.rand(count, device=self.device) - 1) * tilt_limit
+                    thigh, calf = joints[:, :, 1], joints[:, :, 2]
+                    x = -LEG_LENGTH * (thigh.sin() + (thigh + calf).sin())
+                    z = -LEG_LENGTH * (thigh.cos() + (thigh + calf).cos())
+                    hip_x = x + x.new_tensor(GO2_HIP_X)
+                    foot_y = x.new_tensor(GO2_FOOT_Y)
+                    # Invert the world-Z row of the body rotation at fixed X/Y.
+                    adjusted_z = (
+                        z + pitch.sin()[:, None] * hip_x
+                        - (pitch.cos() * roll.sin())[:, None] * foot_y
+                    ) / (pitch.cos() * roll.cos())[:, None]
+                    distance = torch.hypot(x, adjusted_z)
+                    cosine = (distance / (2 * LEG_LENGTH)).clamp(0, 1)
+                    adjusted_calf = -2 * torch.acos(cosine)
+                    adjusted_thigh = torch.atan2(-x, -adjusted_z) - adjusted_calf / 2
+                    angles = torch.stack((adjusted_thigh, adjusted_calf), dim=-1)
+                    limits = self.dof_pos_limits[self.actuated_dof_indices].reshape(4, 3, 2)
+                    within_limits = (angles >= limits[:, 1:, 0]) & (angles <= limits[:, 1:, 1])
+                    fits = within_limits.all(dim=(1, 2))
+                    fits &= (distance <= 2 * LEG_LENGTH - 0.002).all(dim=1)
+                    joints[:, :, 1] = torch.where(fits[:, None], adjusted_thigh, thigh)
+                    joints[:, :, 2] = torch.where(fits[:, None], adjusted_calf, calf)
+                    quat = quat_from_euler_xyz(roll * fits, pitch * fits, yaw)
+
         # FK for Go2's equal-link legs, with zero hip abduction.
         thigh, calf = joints[:, :, 1], joints[:, :, 2]
         feet = torch.zeros(count, 4, 3, device=self.device)

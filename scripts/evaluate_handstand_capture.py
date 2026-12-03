@@ -28,6 +28,7 @@ def evaluate(actor, seed, friction, push_speed, domain=None):
     cfg.handstand_curriculum.ground_clearance = -0.0005
     if domain is not None:
         cfg.handstand_curriculum.initial_level = 5
+        cfg.robustness.transfer_enabled = domain.get("tilted_start", False)
     task_registry.convert_frequencies_to_params(cfg, train)
     env = task_registry.make_env(
         "go2handstand", cfg, device="cpu", headless=True, backend="mujoco"

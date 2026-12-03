@@ -12,7 +12,7 @@ import torch
 from scripts.evaluate_handstand_capture import evaluate, load_actor
 
 
-def generate(seed, count):
+def generate(seed, count, tilted_starts=False):
     rng = np.random.default_rng(seed)
     cases = []
     for case_id in range(count):
@@ -29,6 +29,9 @@ def generate(seed, count):
                 ),
             }
         )
+    if tilted_starts:
+        for case in cases:
+            case["tilted_start"] = True
     return {"schema": 1, "seed": seed, "cases": cases}
 
 
@@ -39,6 +42,10 @@ def main():
     parser.add_argument("--report", type=Path)
     parser.add_argument("--seed", type=int, default=420042)
     parser.add_argument("--trials", type=int, default=24)
+    parser.add_argument(
+        "--tilted-starts", action="store_true",
+        help="Generate a new manifest using the full transfer reset orientation range",
+    )
     args = parser.parse_args()
     if args.trials <= 0:
         parser.error("--trials must be positive")
@@ -47,8 +54,12 @@ def main():
     if not args.manifest.exists():
         args.manifest.parent.mkdir(parents=True, exist_ok=True)
         with args.manifest.open("x") as output:
-            json.dump(generate(args.seed, args.trials), output, indent=2)
+            json.dump(generate(args.seed, args.trials, args.tilted_starts), output, indent=2)
             output.write("\n")
+    if args.tilted_starts and not all(
+        case.get("tilted_start") for case in json.loads(args.manifest.read_text())["cases"]
+    ):
+        parser.error("Use a new manifest path for --tilted-starts")
     if not args.checkpoint:
         print(f"Manifest: {args.manifest}")
         return
