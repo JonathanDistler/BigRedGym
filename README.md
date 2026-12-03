@@ -210,6 +210,58 @@ The evaluator applies the change after a half-second hold and checks whether
 another continuous hold follows. The sweep is a simulation evaluation and
 does not change the training settings.
 
+### Handstand transfer training and validation
+
+Use this profile for a single long PPO run from scratch. It combines
+four-foot starts, the near-upright capture reward, the existing target limits,
+and the staged 0.5–5 s continuous hold goals. It keeps the 42-channel actor
+and the 100 Hz deployment rate. The simulator steps at 500 Hz.
+
+```bash
+uv sync --frozen --extra gpu --no-dev
+uv run --frozen --extra gpu python -m scripts.train \
+  --task go2handstand --handstand-transfer --backend mujoco --device cuda:0 \
+  --num_envs 512 --seed 4110 --headless --disable_wandb \
+  --max_iterations 6000 --run_name transfer --save_interval 100
+```
+
+Keep the timestamped `logs/go2handstand/` run folder and its `files/` snapshot.
+To continue a compatible four-foot run, append `--resume --load_run <run-folder>
+--checkpoint <iteration>`. In a resume, `--max_iterations` adds to the loaded
+iteration. The profile uses the same actor and critic shapes as the
+four-foot capture profile.
+
+On reset, the profile varies crouch, stance length, heading, friction, and PD
+gains. It samples gain changes both jointly across the robot and independently
+by joint. A minority of episodes receive sensor corruption. A later-level
+push is eligible only after half a second of stable support. Push magnitude
+grows with level, while the same hold criterion is used to monitor progression.
+
+Generate a fixed evaluation manifest and reuse it for all candidates. Each
+entry specifies a seeded four-foot stance, friction, correlated Kp/Kd scales,
+sensor-noise assignment, and an optional lateral velocity disturbance.
+Reports record the actual start pose and use separate counts for trials that
+reach the push gate and those that recover. Use a separate manifest seed for
+final evaluation if the first set is used for selecting a checkpoint.
+
+```bash
+uv run --frozen python -m scripts.handstand_domains \
+  --manifest output/transfer/domains.json --seed 420042 --trials 24 \
+  --checkpoint logs/go2handstand/<run-folder>/model_6000.pt \
+  --report output/transfer/model_6000.json
+
+uv run --frozen python -m scripts.export_go2_policy --task go2handstand \
+  --run_name <run-folder> --checkpoint 6000 --name handstand_transfer
+```
+
+Choose a checkpoint using hold duration and recovery across domains rather
+than iteration number alone. Domain evaluation starts on four feet directly.
+Use the one-button startup for a separate deployment-equivalent simulation
+check. See [PPO deployment](README_DEPLOY.md#export-a-fresh-ppo-run) for the
+bundle and hardware bring-up. A 3.12 s hold was observed with model 4200 in
+one one-button MuJoCo rollout. Neither this runbook nor simulation performance
+establishes hardware transfer for a new checkpoint.
+
 # Testing
 
 To test your policy in simulation, run ```scripts/play.py```:

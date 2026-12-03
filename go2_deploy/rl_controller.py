@@ -7,6 +7,7 @@ from gym import GYM_ROOT_DIR
 from gym.utils.helpers import select_model, set_seed
 from gym.utils.original_cfg import original_cfg_source_dir, original_task_from_run
 from gym.utils.task_registry import select_backend, task_registry
+from learning.modules.actor import Actor
 
 LOG_ROOT = Path(GYM_ROOT_DIR) / "logs"
 
@@ -32,14 +33,16 @@ def resolve_run_dir(task_name, run_name=None):
 # configs all come from that run's saved source, not from the repo's gym.envs;
 # the only code taken from outside the log is the CustomConfig extension.
 # Builds the training env, so only use this on the PC; the robot loads bundles.
-def setup_actor(run_name=None, deploy_cfg=None):
+def setup_actor(run_name=None, deploy_cfg=None, checkpoint_iteration=-1):
     if deploy_cfg is None:
         raise ValueError("Must pass the DeployConfig built from the task's custom_impl")
     task_name = deploy_cfg.task_name
     run_dir = resolve_run_dir(task_name, run_name)
     if not any(run_dir.glob("model_*.pt")):
         raise FileNotFoundError(f"No model_*.pt checkpoint in {run_dir}")
-    checkpoint = run_dir / select_model(str(run_dir), -1)
+    checkpoint = run_dir / select_model(str(run_dir), checkpoint_iteration)
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f"Checkpoint not found: {checkpoint}")
 
     # Raises OriginalCfgError if the run's snapshot does not declare task_name
     with original_task_from_run(task_name, run_dir) as (task_class, env_cfg, train_cfg):
@@ -74,16 +77,33 @@ def setup_actor(run_name=None, deploy_cfg=None):
             headless=True,
             backend=select_backend(env_cfg, "cpu"),
         )
-        validate = getattr(deploy_cfg.custom_impl, "validate_training_config", None)
-        if validate is not None:
-            validate(deploy_cfg, env, train_cfg)
-        runner = task_registry.make_alg_runner(env, train_cfg)
-        print(f"Loading model from: {checkpoint}")
-        runner.load(str(checkpoint))
-        runner.switch_to_eval()
+        try:
+            validate = getattr(deploy_cfg.custom_impl, "validate_training_config", None)
+            if validate is not None:
+                validate(deploy_cfg, env, train_cfg)
+            print(f"Loading model from: {checkpoint}")
+            if task_name == "go2handstand":
+                # Four-foot training adds privileged critic inputs. Only the
+                # actor is exported, so no critic is needed to read its weights.
+                actor = Actor(
+                    deploy_cfg.obs_dim(),
+                    12,
+                    train_cfg.actor.hidden_dims,
+                    activation=train_cfg.actor.activation,
+                    normalize_obs=train_cfg.actor.normalize_obs,
+                ).eval()
+                state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+                actor.load_state_dict(state["actor_state_dict"])
+            else:
+                runner = task_registry.make_alg_runner(env, train_cfg)
+                runner.load(str(checkpoint))
+                runner.switch_to_eval()
+                actor = runner.alg.actor
+        finally:
+            env._backend.close()
         deploy_cfg.run_dir = str(run_dir)
+        deploy_cfg.checkpoint_name = checkpoint.name
 
-    actor = runner.alg.actor
     if actor.num_obs != deploy_cfg.obs_dim():
         raise ValueError(
             f"{run_dir} actor takes {actor.num_obs} obs, but "

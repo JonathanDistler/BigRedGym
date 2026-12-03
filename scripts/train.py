@@ -102,6 +102,11 @@ def make_train_parser():
         action="store_true",
         help="Reward near-upright stabilization in four-foot PPO training.",
     )
+    parser.add_argument(
+        "--handstand-transfer",
+        action="store_true",
+        help="Train four-foot capture with progressive simulated transfer conditions.",
+    )
     parser.add_argument("--headless", action="store_true", default=False)
     # wandb
     parser.add_argument("--disable_wandb", action="store_true", default=False)
@@ -133,7 +138,8 @@ def setup(args=None, env_cfg=None, train_cfg=None):
     elif args.original_cfg:
         raise ValueError("original_cfg cannot be combined with supplied configs")
 
-    four_foot = getattr(args, "handstand_four_foot", False)
+    transfer = getattr(args, "handstand_transfer", False)
+    four_foot = getattr(args, "handstand_four_foot", False) or transfer
     if getattr(args, "handstand_robustness", False) or four_foot:
         if args.task != "go2handstand":
             raise ValueError("Handstand profiles require --task go2handstand")
@@ -160,7 +166,10 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         train_cfg.critic.reward.weights.handstand_rear_lift = 3.0
         train_cfg.critic.reward.weights.handstand_lean = 0.35
 
-    if getattr(args, "handstand_capture_reward", False):
+    if transfer:
+        env_cfg.robustness.transfer_enabled = True
+
+    if getattr(args, "handstand_capture_reward", False) or transfer:
         if not four_foot:
             raise ValueError(
                 "--handstand-capture-reward requires --handstand-four-foot"

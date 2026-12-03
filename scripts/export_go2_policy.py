@@ -43,14 +43,19 @@ def main():
     parser.add_argument(
         "--run_name", help="Training run in logs/<task>/ (default: latest)"
     )
+    parser.add_argument("--checkpoint", type=int, default=-1, help="Export iteration")
     parser.add_argument("--out_root", default=DEFAULT_OUT_ROOT)
     args = parser.parse_args()
 
     custom_impl = load_custom_impl(args.task)
     cfg = DeployConfig(custom_impl)
-    actor = setup_actor(args.run_name, cfg)
+    actor = setup_actor(args.run_name, cfg, args.checkpoint)
     out_dir = os.path.join(args.out_root, args.name)
-    provenance = {"run_dir": cfg.run_dir, "git_commit": git_commit()}
+    provenance = {
+        "run_dir": cfg.run_dir,
+        "checkpoint": cfg.checkpoint_name,
+        "git_commit": git_commit(),
+    }
     meta_path = export_bundle(actor, cfg, out_dir, provenance)
     print(f"Wrote {meta_path}")
 

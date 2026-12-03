@@ -22,7 +22,7 @@ class BaseRunner:
         self.reward_functions = {
             method.replace("_reward_", ""): getattr(self.env, method)
             for method in dir(self.env)
-            if callable(getattr(self.env, method)) and method.startswith("_reward_")
+            if method.startswith("_reward_") and callable(getattr(self.env, method))
         }
 
     def _set_up_alg(self):

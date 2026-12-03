@@ -111,9 +111,11 @@ class Go2Handstand(HandstandCurriculum, Go2):
         ):
             low, high = bounds
             size = self.domain_randomizer.episode_scale(name).shape
-            scales = 1 + severity * (
-                low + (high - low) * torch.rand(size, device=self.device) - 1
-            )
+            draws = torch.rand(size, device=self.device)
+            if getattr(cfg, "transfer_enabled", False):
+                shared = torch.rand(size[0], 1, device=self.device) < 0.5
+                draws = torch.where(shared, draws[:, :1], draws)
+            scales = 1 + severity * (low + (high - low) * draws - 1)
             self.domain_randomizer.set_episode_scale(name, mask, scales)
         noisy = torch.rand(ids.numel(), device=self.device) < cfg.noisy_episode_fraction
         self._sensor_noise_level[ids, 0] = noisy * severity * cfg.four_foot_sensor_scale
@@ -297,9 +299,19 @@ class Go2Handstand(HandstandCurriculum, Go2):
     def _pre_decimation_step(self):
         super()._pre_decimation_step()
         if self.four_foot_randomization:
-            pushed = self.episode_length_buf == self._push_step
+            cfg = self.cfg.robustness
+            magnitude = cfg.push_delta_v
+            if getattr(cfg, "transfer_enabled", False):
+                pushed = (
+                    (self._push_step >= 0)
+                    & (self.episode_length_buf >= self._push_step)
+                    & (self._hold_time + 1e-5 >= cfg.hold_before_push_s)
+                )
+                level = cfg.noise_multiplier[self.curriculum_level]
+                magnitude *= 1 / 3 + 2 / 3 * level
+            else:
+                pushed = self.episode_length_buf == self._push_step
             if pushed.any():
-                magnitude = self.cfg.robustness.push_delta_v
                 delta = (
                     2 * torch.rand_like(self.root_states[pushed, 7:9]) - 1
                 ) * magnitude

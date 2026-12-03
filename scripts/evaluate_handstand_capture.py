@@ -14,7 +14,7 @@ from learning.modules.actor import Actor
 
 
 @torch.no_grad()
-def evaluate(actor, seed, friction, push_speed):
+def evaluate(actor, seed, friction, push_speed, domain=None):
     cfg, train = task_registry.get_cfgs("go2handstand")
     cfg.env.num_envs = 1
     cfg.seed = seed
@@ -26,6 +26,8 @@ def evaluate(actor, seed, friction, push_speed):
     cfg.handstand_curriculum.replay_fraction = 0.0
     cfg.handstand_curriculum.standing_fraction = 0.0
     cfg.handstand_curriculum.ground_clearance = -0.0005
+    if domain is not None:
+        cfg.handstand_curriculum.initial_level = 5
     task_registry.convert_frequencies_to_params(cfg, train)
     env = task_registry.make_env(
         "go2handstand", cfg, device="cpu", headless=True, backend="mujoco"
@@ -37,6 +39,21 @@ def evaluate(actor, seed, friction, push_speed):
     post_push_hold = 0.0
     try:
         env._backend.set_contact_friction(torch.tensor([0]), torch.tensor([friction]))
+        if domain is not None:
+            mask = torch.ones(1, dtype=torch.bool)
+            for name, key in (("p_gains", "kp_scale"), ("d_gains", "kd_scale")):
+                scale = env.domain_randomizer.episode_scale(name)
+                env.domain_randomizer.set_episode_scale(
+                    name, mask, torch.full_like(scale, domain[key])
+                )
+            strength = (
+                cfg.robustness.four_foot_sensor_scale if domain["sensor_noise"] else 0
+            )
+            env._sensor_noise_level.fill_(strength)
+            env._sensor_bias.normal_().mul_(strength)
+            env._sensor_previous_valid.zero_()
+        initial_joints = env.dof_pos[0].tolist()
+        initial_base_pose = env.root_states[0, :7].tolist()
         # The measured simulation disturbance is scheduled by the experiment.
         env._push_step.fill_(-1)
         for _ in range(round(cfg.env.episode_length_s / env.dt)):
@@ -49,10 +66,10 @@ def evaluate(actor, seed, friction, push_speed):
                 env.root_states[:, 7:10] += quat_apply(env.base_quat, local_delta)
                 env._backend.set_all_root_states()
                 pushed = True
-            env.set_states(
-                train.actor.actions,
-                actor.act_inference(env.get_states(train.actor.obs)),
-            )
+            obs = env.get_states(train.actor.obs)
+            if domain is not None and domain["sensor_noise"]:
+                obs = env.corrupt_actor_observation(train.actor.obs, obs)
+            env.set_states(train.actor.actions, actor.act_inference(obs))
             env.step()
             pitch = torch.rad2deg(torch.asin(env.projected_gravity[0, 0].clamp(-1, 1)))
             peak = max(peak, pitch.item())
@@ -82,6 +99,8 @@ def evaluate(actor, seed, friction, push_speed):
                 break
         return {
             "seed": seed,
+            "initial_joints_rad": initial_joints,
+            "initial_base_pose": initial_base_pose,
             "friction": friction,
             "peak_pitch_deg": peak,
             "longest_hold_s": float(env._best_hold[0]),
@@ -97,6 +116,20 @@ def evaluate(actor, seed, friction, push_speed):
         env._backend.close()
 
 
+def load_actor(path):
+    checkpoint = torch.load(path, weights_only=True, map_location="cpu")
+    _, train = task_registry.get_cfgs("go2handstand")
+    actor = Actor(
+        42,
+        12,
+        train.actor.hidden_dims,
+        activation=train.actor.activation,
+        normalize_obs=train.actor.normalize_obs,
+    ).eval()
+    actor.load_state_dict(checkpoint["actor_state_dict"])
+    return actor
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
@@ -108,16 +141,7 @@ def main():
     parser.add_argument("--push-speed", type=float, default=0.0)
     args = parser.parse_args()
     torch.set_num_threads(1)
-    checkpoint = torch.load(args.checkpoint, weights_only=True, map_location="cpu")
-    _, train = task_registry.get_cfgs("go2handstand")
-    actor = Actor(
-        42,
-        12,
-        train.actor.hidden_dims,
-        activation=train.actor.activation,
-        normalize_obs=train.actor.normalize_obs,
-    ).eval()
-    actor.load_state_dict(checkpoint["actor_state_dict"])
+    actor = load_actor(args.checkpoint)
     rows = [
         evaluate(actor, seed, friction, args.push_speed)
         for seed in args.seeds
