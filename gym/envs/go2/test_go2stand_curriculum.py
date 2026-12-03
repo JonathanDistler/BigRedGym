@@ -813,3 +813,21 @@ def test_curriculum_review_log_keeps_each_review_at_its_evaluated_stage(tmp_path
         vitals = json.loads(line)
         assert vitals["stand/curriculum_stage"] == 0
         assert "stand/curriculum_hold_error" not in vitals
+
+
+def test_edge_weighted_lean_stays_on_the_curriculum_manifold(pendulum):
+    for epsilon in (STAGES[0], STAGES[-1]):
+        generator = torch.Generator()
+        nominal_lean, _ = pendulum.sample(
+            epsilon, 4096, generator=generator.manual_seed(42)
+        )
+        lean, rate = pendulum.sample(
+            epsilon, 4096, generator=generator.manual_seed(42), lean_power=0.65
+        )
+        assert lean.abs().mean() > nominal_lean.abs().mean()
+        assert lean.abs().max() <= pendulum.max_lean_at_rest(epsilon)
+        assert pendulum.energy_deficit(lean, rate).abs().max() <= epsilon + 1e-4
+        lower, upper = pendulum.rate_band(lean, epsilon)
+        assert (rate.abs() >= lower - 1e-6).all()
+        assert (rate.abs() <= upper + 1e-6).all()
+        assert (lean[lower > 0] * rate[lower > 0] < 0).all()

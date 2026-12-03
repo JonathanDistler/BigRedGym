@@ -92,6 +92,9 @@ the resulting stage, the control step, and the episode counts. Hold error
 is `null` when no episodes survived. Use `vitals.jsonl` to track the active
 stage across iterations.
 
+To compare PD gain, friction, and reset lean distributions, use the
+[Go2 handstand MoLab sweep](notebooks/molab_go2stand_robustness.md).
+
 # Testing
 
 To test your policy in simulation, run ```scripts/play.py```:

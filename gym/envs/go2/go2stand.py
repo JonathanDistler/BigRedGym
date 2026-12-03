@@ -515,6 +515,7 @@ class Go2Stand(Go2):
             self._curriculum_epsilon,
             self.num_envs,
             lean_cap=self._curriculum_lean_cap,
+            lean_power=getattr(self.cfg.curriculum, "reset_lean_power", 1.0),
             device=self.device,
         )
         masked_update(
