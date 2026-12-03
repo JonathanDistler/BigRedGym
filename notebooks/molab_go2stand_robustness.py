@@ -53,11 +53,12 @@ def _():
     ITERATIONS = 1  # set to 5000 for a full run
     NUM_ENVS = None  # use the task default to preserve its rollout length
     CONTROL_FREQUENCY = 42  # 42 or 100 Hz
-    WANDB_ENTITY = ""  # set both fields to sync to Weights & Biases
-    WANDB_PROJECT = ""
+    USE_WANDB = True
+    WANDB_ENTITY = ""  # optional team override
+    WANDB_PROJECT = "bigredgym-go2stand"
     return (
         CONTROL_FREQUENCY, ITERATIONS, NUM_ENVS, PROFILES, SEEDS,
-        WANDB_ENTITY, WANDB_PROJECT,
+        USE_WANDB, WANDB_ENTITY, WANDB_PROJECT,
     )
 
 
@@ -79,7 +80,7 @@ def _(BRANCH, COMMIT, Path, REPO_URL, mkdtemp, mo, os, setup_button, shutil, sub
         key: value
         for key, value in os.environ.items()
         if not key.startswith(("PYTHON", "UV_"))
-        and key not in {"VIRTUAL_ENV", "CONDA_PREFIX"}
+        and key not in {"VIRTUAL_ENV", "CONDA_PREFIX", "WANDB_API_KEY"}
     }
     env["PATH"] = f"{Path.home() / '.local/bin'}{os.pathsep}{env['PATH']}"
     env["UV_PYTHON"] = "3.11"
@@ -125,8 +126,8 @@ def _(mo):
 @app.cell
 def _(
     BRANCH, CONTROL_FREQUENCY, ITERATIONS, NUM_ENVS, PROFILES, REPO_URL, SEEDS,
-    WANDB_ENTITY, WANDB_PROJECT, commit, env, json, mo,
-    repo, subprocess, train_button, uuid,
+    USE_WANDB, WANDB_ENTITY, WANDB_PROJECT, commit, env, json, mo,
+    os, repo, subprocess, train_button, uuid,
 ):
     mo.stop(not train_button.value)
     if not PROFILES or len(set(PROFILES)) != len(PROFILES):
@@ -139,12 +140,42 @@ def _(
     if CONTROL_FREQUENCY not in (42, 100):
         raise ValueError("Control frequency must be 42 or 100 Hz")
 
-    if bool(WANDB_ENTITY) != bool(WANDB_PROJECT):
-        raise ValueError("Provide both the W&B entity and project to enable logging")
-    _wandb_args = (
-        ["--wandb_entity", WANDB_ENTITY, "--wandb_project", WANDB_PROJECT]
-        if WANDB_ENTITY else ["--disable_wandb"]
-    )
+    _train_env = {**env}
+    _wandb_args = ["--disable_wandb"]
+    _wandb_target = None
+    if USE_WANDB:
+        if not os.environ.get("WANDB_API_KEY"):
+            print(
+                "Saving metrics locally. Add WANDB_API_KEY in MoLab Secrets "
+                "to sync to W&B."
+            )
+        else:
+            _train_env["WANDB_API_KEY"] = os.environ["WANDB_API_KEY"]
+            _project = WANDB_PROJECT.strip()
+            if not _project:
+                raise ValueError("Set WANDB_PROJECT or turn off USE_WANDB")
+            _entity = WANDB_ENTITY.strip() or os.environ.get("WANDB_ENTITY", "").strip()
+            if not _entity:
+                try:
+                    _lookup = subprocess.run(
+                        [
+                            "uv", "run", "--no-sync", "python", "-c",
+                            "import wandb; print(wandb.Api(timeout=15).default_entity or '')",
+                        ],
+                        cwd=repo, env=_train_env, check=True, text=True,
+                        capture_output=True, timeout=30,
+                    )
+                    _entity = _lookup.stdout.strip()
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    raise RuntimeError(
+                        "Could not resolve the W&B account. Check WANDB_API_KEY "
+                        "or set WANDB_ENTITY explicitly."
+                    ) from None
+            if not _entity:
+                raise RuntimeError("Set WANDB_ENTITY to your W&B account or team")
+            _wandb_args = ["--wandb_entity", _entity, "--wandb_project", _project]
+            _wandb_target = {"entity": _entity, "project": _project}
+            print(f"W&B project: {_entity}/{_project}", flush=True)
 
     _experiment = f"go2stand_sweep_{uuid.uuid4().hex[:12]}"
     _sweep = repo / "logs" / _experiment
@@ -159,6 +190,7 @@ def _(
             "max_iterations": ITERATIONS,
             "control_frequency_hz": CONTROL_FREQUENCY,
             "num_envs_override": NUM_ENVS,
+            "wandb": _wandb_target,
         }, indent=2) + "\n",
         encoding="utf-8",
     )
@@ -178,7 +210,7 @@ def _(
                 _cmd.extend(["--num_envs", str(NUM_ENVS)])
             print(f"Training {_profile}, seed {_seed}", flush=True)
             with subprocess.Popen(
-                _cmd, cwd=repo, env=env, stdout=subprocess.PIPE,
+                _cmd, cwd=repo, env=_train_env, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True,
             ) as _process:
                 try:

@@ -32,11 +32,14 @@ For a CPU smoke test, use `uv sync --frozen`, omit `--extra gpu` from the run co
 
 ## W&B
 
-Set both `WANDB_ENTITY` and `WANDB_PROJECT` in the notebook and configure
-`WANDB_API_KEY` through the runtime's secrets before training. Leave both
-settings blank to save metrics locally. The `stand/` review scalars in W&B
-show the last completed review. Its stage and control step identify the
-measurement, and the local JSONL preserves all completed reviews.
+Add `WANDB_API_KEY` in the MoLab sidebar's **Secrets** panel before training.
+W&B sync is enabled by default when that secret is present.
+The notebook uses your account's default entity and the project
+`bigredgym-go2stand`. Set `WANDB_ENTITY` to a team name or change
+`WANDB_PROJECT` to use another project. Without a key, training saves metrics
+locally. Set `USE_WANDB = False` to explicitly opt out. The `stand/` review
+scalars in W&B show the last completed review. Its stage and control step
+identify the measurement, and the local JSONL preserves every review.
 
 ## Controller rate
 
