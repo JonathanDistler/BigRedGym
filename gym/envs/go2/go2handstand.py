@@ -22,6 +22,14 @@ class Go2Handstand(HandstandCurriculum, Go2):
         self.four_foot_randomization = self.robustness_enabled and getattr(
             robust, "four_foot_only", False
         )
+        self.one_shot = getattr(robust, "one_shot", False)
+        if self.one_shot:
+            self._lift_time = torch.zeros_like(self._lean_time)
+            self._unstable_time = torch.zeros_like(self._lean_time)
+            self._rear_lifted = torch.zeros_like(self._lean_time, dtype=torch.bool)
+            self._rear_grounded = torch.ones_like(self._rear_lifted)
+            self._rear_touchdowns = torch.zeros_like(self._lean_time, dtype=torch.long)
+            self._rear_touchdown_cost = torch.zeros_like(self._lean_time)
         if self.four_foot_randomization:
             self._push_step = torch.full(
                 (self.num_envs,), -1, device=self.device, dtype=torch.long
@@ -72,6 +80,13 @@ class Go2Handstand(HandstandCurriculum, Go2):
         self.dof_pos_history[reset_mask] = target[reset_mask].repeat(1, 3)
         self._lean_time[reset_mask] = 0
         self._kick_time[reset_mask] = 0
+        if self.one_shot:
+            self._lift_time[reset_mask] = 0
+            self._unstable_time[reset_mask] = 0
+            self._rear_lifted[reset_mask] = False
+            self._rear_grounded[reset_mask] = True
+            self._rear_touchdowns[reset_mask] = 0
+            self._rear_touchdown_cost[reset_mask] = 0
         if self.robustness_enabled:
             self._reset_robustness(reset_mask)
 
@@ -341,6 +356,44 @@ class Go2Handstand(HandstandCurriculum, Go2):
             change = (pitch - self._takeoff_progress).clamp(min=0)
             self._takeoff_progress_reward.copy_(change * supported / self.dt)
             self._takeoff_progress.copy_(torch.maximum(self._takeoff_progress, pitch))
+
+        if self.one_shot:
+            self._track_rear_touchdowns()
+
+    def _track_rear_touchdowns(self):
+        loads = self._handstand_loads()
+        rear_load = loads[:, 2:].amax(dim=1)
+        airborne = rear_load < 0.025
+        grounded = (rear_load >= 0.05) | (self._rear_grounded & ~airborne)
+        clean_lift = (
+            airborne
+            & (loads[:, :2].amin(dim=1) >= 0.05)
+            & (self._rear_clearance().amin(dim=1) >= 0.08)
+        )
+        self._lift_time[:] = torch.where(clean_lift, self._lift_time + self.dt, 0)
+        self._rear_lifted |= self._lift_time + 1e-6 >= 0.06
+        touchdown = self._rear_lifted & grounded & ~self._rear_grounded
+        self._rear_touchdown_cost[:] = touchdown * torch.where(
+            self._rear_touchdowns > 0, 2.0, 0.75
+        )
+        self._rear_touchdowns += touchdown
+        self._rear_grounded[:] = grounded
+
+    def _reward_handstand_rear_touchdown(self):
+        # Cancel the runner's dt multiplier for the one-time impact charge.
+        grounded_after_lift = self._rear_lifted & self._rear_grounded
+        return -self._rear_touchdown_cost / self.dt - grounded_after_lift.float()
+
+    def _check_terminations_and_timeouts(self):
+        super()._check_terminations_and_timeouts()
+        if self.one_shot:
+            gravity = self.projected_gravity
+            excessive_tilt = (gravity[:, 1].abs() > 0.65) | (gravity[:, 2] > 0.55)
+            unstable = self._rear_lifted & excessive_tilt
+            self._unstable_time[:] = torch.where(
+                unstable, self._unstable_time + self.dt, 0
+            )
+            self.terminated |= self._unstable_time + 1e-6 >= 0.08
 
     def _advance_handstand_stage(self):
         s = self.cfg.reward_settings

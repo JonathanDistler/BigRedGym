@@ -107,6 +107,11 @@ def make_train_parser():
         action="store_true",
         help="Train four-foot capture with progressive simulated transfer conditions.",
     )
+    parser.add_argument(
+        "--handstand-one-shot",
+        action="store_true",
+        help="Penalize rear-foot touchdowns and falls in four-foot handstand training.",
+    )
     parser.add_argument("--headless", action="store_true", default=False)
     # wandb
     parser.add_argument("--disable_wandb", action="store_true", default=False)
@@ -176,6 +181,13 @@ def setup(args=None, env_cfg=None, train_cfg=None):
             )
         train_cfg.critic.reward.weights.handstand_capture = 3.0
 
+    one_shot = getattr(args, "handstand_one_shot", False)
+    if one_shot:
+        if not four_foot:
+            raise ValueError("--handstand-one-shot requires four-foot or transfer training")
+        env_cfg.robustness.one_shot = True
+        train_cfg.critic.reward.weights.handstand_rear_touchdown = 1.0
+
     # Apply CLI overrides
     if args.num_envs is not None:
         env_cfg.env.num_envs = args.num_envs
@@ -217,7 +229,12 @@ def setup(args=None, env_cfg=None, train_cfg=None):
 
     # Compute sim_dt, decimation, discount rates
     task_registry.convert_frequencies_to_params(env_cfg, train_cfg)
+    if one_shot:
+        # The PPO runner multiplies even terminal rewards by the control timestep.
+        train_cfg.critic.reward.termination_weight.termination = 8.0 / env_cfg.control.ctrl_dt
     task_registry.set_log_dir_name(train_cfg)
+    if one_shot:
+        print(f"Checkpoints will be saved in: {train_cfg.log_dir}", flush=True)
 
     set_seed(env_cfg.seed)
 
