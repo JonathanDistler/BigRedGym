@@ -90,7 +90,10 @@ For `go2stand`, use `curriculum_reviews.jsonl` in the run directory to
 analyze completed curriculum reviews. Each row gives the stage evaluated,
 the resulting stage, the control step, and the episode counts. Hold error
 is `null` when no episodes survived. Use `vitals.jsonl` to track the active
-stage across iterations.
+stage across iterations. The four review scalars there and in W&B describe
+the last completed review. Use `curriculum_review_stage` and
+`curriculum_review_control_step` to identify it. The hold error is meaningful
+only when the survival rate is positive.
 
 To compare PD gain, friction, and reset lean distributions, use the
 [Go2 handstand MoLab sweep](notebooks/molab_go2stand_robustness.md).

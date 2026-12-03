@@ -53,7 +53,12 @@ def _():
     ITERATIONS = 1  # set to 5000 for a full run
     NUM_ENVS = None  # use the task default to preserve its rollout length
     CONTROL_FREQUENCY = 42  # 42 or 100 Hz
-    return CONTROL_FREQUENCY, ITERATIONS, NUM_ENVS, PROFILES, SEEDS
+    WANDB_ENTITY = ""  # set both fields to sync to Weights & Biases
+    WANDB_PROJECT = ""
+    return (
+        CONTROL_FREQUENCY, ITERATIONS, NUM_ENVS, PROFILES, SEEDS,
+        WANDB_ENTITY, WANDB_PROJECT,
+    )
 
 
 @app.cell
@@ -120,7 +125,7 @@ def _(mo):
 @app.cell
 def _(
     BRANCH, CONTROL_FREQUENCY, ITERATIONS, NUM_ENVS, PROFILES, REPO_URL, SEEDS,
-    commit, env, json, mo,
+    WANDB_ENTITY, WANDB_PROJECT, commit, env, json, mo,
     repo, subprocess, train_button, uuid,
 ):
     mo.stop(not train_button.value)
@@ -133,6 +138,13 @@ def _(
 
     if CONTROL_FREQUENCY not in (42, 100):
         raise ValueError("Control frequency must be 42 or 100 Hz")
+
+    if bool(WANDB_ENTITY) != bool(WANDB_PROJECT):
+        raise ValueError("Provide both the W&B entity and project to enable logging")
+    _wandb_args = (
+        ["--wandb_entity", WANDB_ENTITY, "--wandb_project", WANDB_PROJECT]
+        if WANDB_ENTITY else ["--disable_wandb"]
+    )
 
     _experiment = f"go2stand_sweep_{uuid.uuid4().hex[:12]}"
     _sweep = repo / "logs" / _experiment
@@ -156,10 +168,11 @@ def _(
             _cmd = [
                 "uv", "run", "--no-sync", "python", "-u", "-m", "scripts.train",
                 "--task", "go2stand", "--backend", "mujoco", "--device", "cuda:0",
-                "--headless", "--disable_wandb", "--stand-profile", _profile,
+                "--headless", "--stand-profile", _profile,
                 "--control-frequency", str(CONTROL_FREQUENCY),
                 "--seed", str(_seed), "--max_iterations", str(ITERATIONS),
                 "--experiment_name", _experiment, "--run_name", f"{_profile}_s{_seed}",
+                *_wandb_args,
             ]
             if NUM_ENVS is not None:
                 _cmd.extend(["--num_envs", str(NUM_ENVS)])

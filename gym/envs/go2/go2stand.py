@@ -57,7 +57,7 @@ GRAVITY = 9.81
 
 
 class Go2Stand(Go2):
-    # Iteration snapshots track progress. Completed windows are logged separately.
+    # Review scalars describe the last completed window, tagged with its stage and step.
     log_categories = {
         "stand": [
             "com_height",
@@ -65,6 +65,12 @@ class Go2Stand(Go2):
             "curriculum_stage_max",
             "curriculum_good_reviews",
             "curriculum_reviews",
+            "curriculum_window_rate",
+            "curriculum_survival_rate",
+            "curriculum_hold_error",
+            "curriculum_review_episodes",
+            "curriculum_review_stage",
+            "curriculum_review_control_step",
         ]
     }
 
@@ -220,6 +226,8 @@ class Go2Stand(Go2):
         self.curriculum_survival_rate = 0.0
         self.curriculum_hold_error = 0.0
         self.curriculum_reviews = 0
+        self.curriculum_review_stage = -1
+        self.curriculum_review_control_step = -1
         self.curriculum_review_records = []
         self.curriculum_review_episodes = 0.0
         self._window_successes = 0.0
@@ -448,7 +456,8 @@ class Go2Stand(Go2):
         )
         self.curriculum_reviews += 1
         self.curriculum_review_episodes = self._window_episodes
-        evaluated_stage = self.curriculum_stage
+        self.curriculum_review_stage = self.curriculum_stage
+        self.curriculum_review_control_step = self.common_step_counter
         episodes = int(self._window_episodes)
         survivors = int(self._window_survivals)
         successes = int(self._window_successes)
@@ -485,8 +494,8 @@ class Go2Stand(Go2):
         self.curriculum_review_records.append(
             {
                 "review_id": self.curriculum_reviews,
-                "control_step": self.common_step_counter,
-                "evaluated_stage": evaluated_stage,
+                "control_step": self.curriculum_review_control_step,
+                "evaluated_stage": self.curriculum_review_stage,
                 "resulting_stage": self.curriculum_stage,
                 "episodes": episodes,
                 "survivors": survivors,

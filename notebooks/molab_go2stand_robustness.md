@@ -30,6 +30,14 @@ uv run --frozen --extra gpu python -m scripts.train --task go2stand \
 
 For a CPU smoke test, use `uv sync --frozen`, omit `--extra gpu` from the run command and use `--device cpu --num_envs 16 --batch_size 64 --max_iterations 1`. The profile flag is for fresh runs. Runtime overrides are recorded in `stand_profile.json`. The existing `--original_cfg` loader restores the saved source configs, so it does not replay a profile's runtime overrides.
 
+## W&B
+
+Set both `WANDB_ENTITY` and `WANDB_PROJECT` in the notebook and configure
+`WANDB_API_KEY` through the runtime's secrets before training. Leave both
+settings blank to save metrics locally. The `stand/` review scalars in W&B
+show the last completed review. Its stage and control step identify the
+measurement, and the local JSONL preserves all completed reviews.
+
 ## Controller rate
 
 At 42 Hz, the policy updates its joint targets every 23.8 ms. MuJoCo runs

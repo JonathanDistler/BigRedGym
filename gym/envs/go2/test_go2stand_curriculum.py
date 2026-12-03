@@ -47,6 +47,8 @@ def _curriculum_task(num_envs=100):
     task.curriculum_window_rate = 0.0
     task.curriculum_good_reviews = 0
     task.curriculum_reviews = 0
+    task.curriculum_review_stage = -1
+    task.curriculum_review_control_step = -1
     task.curriculum_review_records = []
     task.curriculum_review_episodes = 0.0
     task.curriculum_survival_rate = 0.0
@@ -767,7 +769,9 @@ def test_the_curriculum_no_ops_under_any_other_reset_mode():
 
 
 
-def test_curriculum_review_log_keeps_each_review_at_its_evaluated_stage(tmp_path):
+def test_curriculum_review_log_keeps_each_review_at_its_evaluated_stage(
+    tmp_path, monkeypatch
+):
     task = _curriculum_task(num_envs=4)
     logger = Logger()
     logger.initialize(
@@ -784,10 +788,16 @@ def test_curriculum_review_log_keeps_each_review_at_its_evaluated_stage(tmp_path
     _run_reviews(task, 1, success_fraction=0)
     assert task.curriculum_stage == 0
 
+    wandb_records = []
+    monkeypatch.setattr("wandb.run", object())
+    monkeypatch.setattr("wandb.log", wandb_records.append)
+
     for category in ("iteration", "collection", "learning"):
         logger.tic(category)
         logger.toc(category)
+    logger.log_all_categories()
     logger.finish_iteration()
+    logger.log_all_categories()
     logger.finish_iteration()
 
     path = tmp_path / "curriculum_reviews.jsonl"
@@ -812,7 +822,18 @@ def test_curriculum_review_log_keeps_each_review_at_its_evaluated_stage(tmp_path
     for line in (tmp_path / "vitals.jsonl").read_text().splitlines():
         vitals = json.loads(line)
         assert vitals["stand/curriculum_stage"] == 0
-        assert "stand/curriculum_hold_error" not in vitals
+        assert vitals["stand/curriculum_review_stage"] == 1
+        assert vitals["stand/curriculum_review_control_step"] == demotion["control_step"]
+    for key, expected in {
+        "curriculum_window_rate": 0.0,
+        "curriculum_survival_rate": 0.0,
+        "curriculum_hold_error": 0.0,
+        "curriculum_review_episodes": 4,
+        "curriculum_review_stage": 1,
+        "curriculum_review_control_step": demotion["control_step"],
+    }.items():
+        assert vitals[f"stand/{key}"] == expected
+        assert [row[f"stand/{key}"] for row in wandb_records] == [expected, expected]
 
 
 def test_edge_weighted_lean_stays_on_the_curriculum_manifold(pendulum):
