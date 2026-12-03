@@ -190,6 +190,26 @@ profile samples friction and PD gains per episode in MuJoCo and uses occasional
 noise. Unitree's published velocity task does not describe the built-in
 HandStand controller's training.
 
+### Compare and continue capture training
+
+```bash
+uv run --frozen --extra gpu python -m scripts.continue_handstand_capture \
+  --baseline /path/to/baseline.pt --stabilization /path/to/stabilization.pt
+```
+
+The script scores both inputs on the same four seeds and three friction
+values. It resumes the stronger checkpoint for 300 iterations with the
+reward profile associated with that input. Checkpoints are saved every 100
+iterations. Reports under `capture-comparisons/` record each checkpoint's
+hold times and first observed loss near upright, using fixed diagnostic
+thresholds. The starting checkpoint stays eligible for selection.
+
+If the best checkpoint holds for half a second on at least three undisturbed
+trials, it is also tested with successively larger lateral velocity changes.
+The evaluator applies the change after a half-second hold and checks whether
+another continuous hold follows. The sweep is a simulation evaluation and
+does not change the training settings.
+
 # Testing
 
 To test your policy in simulation, run ```scripts/play.py```:

@@ -2,6 +2,8 @@
 
 import argparse
 import json
+from collections import Counter
+from statistics import median
 from pathlib import Path
 
 import torch
@@ -30,14 +32,16 @@ def evaluate(actor, seed, friction, push_speed):
     )
     peak = 0.0
     pushed = False
+    captured = False
+    first_capture_loss = None
+    post_push_hold = 0.0
     try:
         env._backend.set_contact_friction(torch.tensor([0]), torch.tensor([friction]))
         # The measured simulation disturbance is scheduled by the experiment.
         env._push_step.fill_(-1)
         for _ in range(round(cfg.env.episode_length_s / env.dt)):
-            gravity = env.projected_gravity[0, 0].item()
-            front_load = env._handstand_loads()[0, :2].min().item()
-            if push_speed and not pushed and gravity > 0.94 and front_load > 0.1:
+            if push_speed and not pushed and env._hold_time[0].item() + 1e-5 >= 0.5:
+                env._hold_time.zero_()
                 # Push laterally in the base frame, then convert to the world frame.
                 from gym.utils.torch_quat import quat_apply
 
@@ -52,6 +56,28 @@ def evaluate(actor, seed, friction, push_speed):
             env.step()
             pitch = torch.rad2deg(torch.asin(env.projected_gravity[0, 0].clamp(-1, 1)))
             peak = max(peak, pitch.item())
+            if pushed:
+                post_push_hold = max(post_push_hold, env._hold_time[0].item())
+            loads = env._handstand_loads()[0]
+            clearance = env._rear_clearance()[0].min().item()
+            front_loaded = loads[:2].min().item() >= 0.05
+            rear_clear = clearance >= 0.1 and loads[2:].max().item() < 0.05
+            if captured and first_capture_loss is None:
+                if env.terminated[0]:
+                    first_capture_loss = "body_contact"
+                elif not front_loaded:
+                    first_capture_loss = "front_support_lost"
+                elif not rear_clear:
+                    first_capture_loss = "rear_recontact_or_low_clearance"
+                else:
+                    slip = env._rigid_body_lin_vel[0, env.feet_indices[:2], :2]
+                    if slip.norm(dim=1).max().item() > 0.10:
+                        first_capture_loss = "front_slip"
+                    elif abs(env.base_ang_vel[0, 0].item()) > 0.6:
+                        first_capture_loss = "high_roll_rate"
+                    elif pitch.item() < 65:
+                        first_capture_loss = "lost_upright_orientation"
+            captured |= pitch.item() >= 70 and front_loaded and rear_clear
             if env.terminated[0] or env.timed_out[0]:
                 break
         return {
@@ -61,6 +87,10 @@ def evaluate(actor, seed, friction, push_speed):
             "longest_hold_s": float(env._best_hold[0]),
             "push_speed_m_s": push_speed,
             "push_applied": pushed,
+            "post_push_hold_s": post_push_hold,
+            "recovered_half_second": pushed and post_push_hold + 1e-5 >= 0.5,
+            "near_upright_capture": captured,
+            "first_capture_loss": first_capture_loss,
             "terminated": bool(env.terminated[0]),
         }
     finally:
@@ -99,6 +129,16 @@ def main():
         "trials": len(rows),
         "mean_hold_s": sum(holds) / len(holds),
         "best_hold_s": max(holds),
+        "median_hold_s": median(holds),
+        "pushes_applied": sum(row["push_applied"] for row in rows),
+        "post_push_recoveries": sum(row["recovered_half_second"] for row in rows),
+        "capture_loss_counts": dict(
+            Counter(
+                row["first_capture_loss"]
+                or ("no_loss_detected" if row["near_upright_capture"] else "no_capture")
+                for row in rows
+            )
+        ),
         "holds_at_least_half_second": sum(t + 1e-5 >= 0.5 for t in holds),
         "holds_at_least_five_seconds": sum(t + 1e-5 >= 5 for t in holds),
     }
