@@ -226,20 +226,24 @@ def _(
 
 @app.cell
 def _(repo):
-    checkpoints = (
-        path for path in (repo / "logs").glob("go2stand_sweep_*/*/model_*.pt")
+    # Optional exact run directory name to limit the search to one run.
+    _run_name = ""
+    _logs = repo / "logs"
+    _checkpoints = (
+        path for path in _logs.glob("*/*/model_*.pt")
         if path.stem.removeprefix("model_").isdigit()
+        and (not _run_name or path.parent.name == _run_name)
     )
-    latest = max(
-        checkpoints,
+    _latest = max(
+        _checkpoints,
         key=lambda path: (path.stat().st_mtime_ns, int(path.stem.split("_")[-1])),
         default=None,
     )
-    if latest is None:
-        print(f"No completed checkpoint found under {repo / 'logs'}")
+    if _latest is None:
+        print(f"No completed checkpoint found under {_logs.resolve()}")
     else:
-        print(f"Latest checkpoint: {latest.resolve()}")
-        print(f"Run directory: {latest.parent.resolve()}")
+        print(f"Latest checkpoint: {_latest.resolve()}")
+        print(f"Run directory: {_latest.parent.resolve()}")
     return
 
 
