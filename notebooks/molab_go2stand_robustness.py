@@ -52,7 +52,8 @@ def _():
     SEEDS = (42,)
     ITERATIONS = 1  # set to 5000 for a full run
     NUM_ENVS = None  # use the task default to preserve its rollout length
-    return ITERATIONS, NUM_ENVS, PROFILES, SEEDS
+    CONTROL_FREQUENCY = 42  # 42 or 100 Hz
+    return CONTROL_FREQUENCY, ITERATIONS, NUM_ENVS, PROFILES, SEEDS
 
 
 @app.cell
@@ -118,7 +119,8 @@ def _(mo):
 
 @app.cell
 def _(
-    BRANCH, ITERATIONS, NUM_ENVS, PROFILES, REPO_URL, SEEDS, commit, env, json, mo,
+    BRANCH, CONTROL_FREQUENCY, ITERATIONS, NUM_ENVS, PROFILES, REPO_URL, SEEDS,
+    commit, env, json, mo,
     repo, subprocess, train_button, uuid,
 ):
     mo.stop(not train_button.value)
@@ -128,6 +130,9 @@ def _(
         raise ValueError("Choose one or more distinct seeds")
     if ITERATIONS < 1 or (NUM_ENVS is not None and NUM_ENVS < 1):
         raise ValueError("Iterations and any environment override must be positive")
+
+    if CONTROL_FREQUENCY not in (42, 100):
+        raise ValueError("Control frequency must be 42 or 100 Hz")
 
     _experiment = f"go2stand_sweep_{uuid.uuid4().hex[:12]}"
     _sweep = repo / "logs" / _experiment
@@ -140,6 +145,7 @@ def _(
             "profiles": PROFILES,
             "seeds": SEEDS,
             "max_iterations": ITERATIONS,
+            "control_frequency_hz": CONTROL_FREQUENCY,
             "num_envs_override": NUM_ENVS,
         }, indent=2) + "\n",
         encoding="utf-8",
@@ -151,6 +157,7 @@ def _(
                 "uv", "run", "--no-sync", "python", "-u", "-m", "scripts.train",
                 "--task", "go2stand", "--backend", "mujoco", "--device", "cuda:0",
                 "--headless", "--disable_wandb", "--stand-profile", _profile,
+                "--control-frequency", str(CONTROL_FREQUENCY),
                 "--seed", str(_seed), "--max_iterations", str(ITERATIONS),
                 "--experiment_name", _experiment, "--run_name", f"{_profile}_s{_seed}",
             ]

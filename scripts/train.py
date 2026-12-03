@@ -12,7 +12,11 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
-from gym.utils.go2stand_profiles import STAND_PROFILES, apply_stand_profile
+from gym.utils.go2stand_profiles import (
+    STAND_PROFILES,
+    apply_stand_profile,
+    configure_stand_control_frequency,
+)
 from gym.utils.helpers import randomize_episode_counters, set_seed
 from gym.utils.logging_and_saving import local_code_save_helper, wandb_singleton
 from gym.utils.task_registry import task_registry
@@ -89,6 +93,12 @@ def make_train_parser():
         choices=STAND_PROFILES,
         help="Opt-in Go2 stand randomization profile for a fresh run",
     )
+    parser.add_argument(
+        "--control-frequency",
+        type=int,
+        choices=(42, 100),
+        help="Go2 stand policy update rate in Hz (default: task config)",
+    )
     parser.add_argument("--headless", action="store_true", default=False)
     # wandb
     parser.add_argument("--disable_wandb", action="store_true", default=False)
@@ -121,14 +131,21 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         raise ValueError("original_cfg cannot be combined with supplied configs")
 
     profile = getattr(args, "stand_profile", None)
+    control_frequency = getattr(args, "control_frequency", None)
+    if profile is not None or control_frequency is not None:
+        env_cfg, train_cfg = deepcopy((env_cfg, train_cfg))
+
     profile_settings = None
     if profile is not None:
         if args.task != "go2stand" or args.original_cfg or args.resume:
             raise ValueError("--stand-profile requires a fresh go2stand run")
         if args.seed is not None and args.seed < 0:
             raise ValueError("--stand-profile requires a nonnegative seed")
-        env_cfg, train_cfg = deepcopy((env_cfg, train_cfg))
         profile_settings = apply_stand_profile(env_cfg, profile)
+    if control_frequency is not None:
+        configure_stand_control_frequency(
+            args.task, env_cfg, train_cfg, control_frequency
+        )
 
     # Apply CLI overrides
     if args.num_envs is not None:
@@ -167,11 +184,26 @@ def setup(args=None, env_cfg=None, train_cfg=None):
     task_registry.convert_frequencies_to_params(env_cfg, train_cfg)
     task_registry.set_log_dir_name(train_cfg)
 
+    if profile_settings is not None or control_frequency is not None:
+        timing = {
+            "control_frequency_hz": env_cfg.control.ctrl_frequency,
+            "physics_frequency_hz": (
+                env_cfg.control.ctrl_frequency * env_cfg.control.decimation
+            ),
+            "physics_steps_per_action": env_cfg.control.decimation,
+        }
+    if control_frequency is not None:
+        output = Path(train_cfg.log_dir) / "control_timing.json"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(timing, indent=2) + "\n", encoding="utf-8")
+        print(f"Go2 stand control timing: {json.dumps(timing)}", flush=True)
+
     if profile_settings is not None:
         output = Path(train_cfg.log_dir) / "stand_profile.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         metadata = {
             **profile_settings,
+            **timing,
             "seed": env_cfg.seed,
             "device": args.device,
             "backend": args.backend,
