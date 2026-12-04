@@ -224,6 +224,11 @@ class OnPolicyRunner(BaseRunner):
                 ["curriculum_level", "curriculum_success_rate"],
             )
 
+        if getattr(self.env, "quiet_catch", False):
+            logger.register_category(
+                "catch", self.env, ["catch_pairs_buffered", "catch_replay_resets"]
+            )
+
         logger.attach_torch_obj_to_wandb((self.alg.actor, self.alg.critic))
 
     def save(self):

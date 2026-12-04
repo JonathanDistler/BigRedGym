@@ -167,3 +167,72 @@ def test_capture_reward_prefers_calm_bilateral_support_near_upright():
     env.contact_forces[:, 1, 2] = 49.05
     env.contact_forces[:, 2, 2] = 10
     assert env._reward_handstand_capture().item() == 0
+
+
+def quiet_catch_task():
+    env = task()
+    env.num_envs = 1
+    env.num_dof = 12
+    env.device = "cpu"
+    env.cfg.robustness.quiet_catch = True
+    env.root_states = torch.zeros(1, 13)
+    env.env_origins = torch.tensor([[2.0, 3.0, 0.0]])
+    env.dof_vel = torch.zeros(1, 12)
+    env.dof_pos_target = torch.zeros(1, 12)
+    env._applied_target = torch.zeros_like(env.dof_pos_target)
+    env._hold_time = torch.zeros(1)
+    env._primary_reset = torch.ones(1, dtype=torch.bool)
+    env._reset_stage = torch.zeros(1)
+    env.episode_length_buf = torch.tensor([10])
+    env.terminated = torch.zeros(1, dtype=torch.bool)
+    env.timed_out = torch.zeros(1, dtype=torch.bool)
+    env._init_quiet_catch()
+    return env
+
+
+def test_quiet_catch_rewards_bilateral_support_and_pays_bonus_once():
+    env = quiet_catch_task()
+    rewards = []
+    for _ in range(12):
+        env._score_quiet_catch()
+        rewards.append(env._reward_handstand_quiet_catch().item())
+    assert rewards[:11] == pytest.approx([1.0] * 11)
+    assert rewards[-1] == pytest.approx(101.0)
+    assert env.catch_pairs_buffered == 1
+
+    env.contact_forces[:, 2:, 2] = 10.0
+    env._score_quiet_catch()
+    assert env._reward_handstand_quiet_catch().item() == 0
+    assert env._catch_time.item() == 0
+    env.contact_forces[:, 2:, 2] = 0.0
+    for _ in range(12):
+        env._score_quiet_catch()
+        assert env._reward_handstand_quiet_catch().item() == pytest.approx(1.0)
+    assert env.catch_pairs_buffered == 1
+
+
+def test_catch_replay_preserves_geometry_and_cannot_promote(monkeypatch):
+    env = quiet_catch_task()
+    env.root_states[0, :3] = torch.tensor([2.2, 3.1, 0.7])
+    env.root_states[0, 6] = 1.0
+    env.root_states[0, 7:10] = 0.5
+    env.dof_vel.fill_(0.8)
+    env._applied_target.fill_(0.2)
+    expected = env._catch_state()
+    env._previous_catch_state.copy_(expected)
+    for _ in range(16):
+        env._store_catch_pairs(torch.tensor([0]))
+    env.root_states.zero_()
+    env.dof_pos.zero_()
+    env.dof_vel.zero_()
+    monkeypatch.setattr(torch, "rand", lambda *args, **kwargs: torch.zeros(1))
+    env._mix_catch_resets(torch.tensor([True]))
+    assert env.catch_replay_resets == 1
+    assert env._catch_replay.item() and not env._primary_reset.item()
+    torch.testing.assert_close(env.root_states[:, :7], expected[:, :7])
+    torch.testing.assert_close(env.dof_pos, expected[:, 13:25])
+    torch.testing.assert_close(env._catch_reset_target, expected[:, -12:])
+    assert (env.dof_vel - 0.8).abs().max().item() <= 0.101
+    env._catch_recorded.zero_()
+    env._score_quiet_catch()
+    assert env.catch_pairs_buffered == 16

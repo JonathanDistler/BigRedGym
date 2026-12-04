@@ -112,6 +112,11 @@ def make_train_parser():
         action="store_true",
         help="Penalize rear-foot touchdowns and falls in four-foot handstand training.",
     )
+    parser.add_argument(
+        "--handstand-quiet-catch",
+        action="store_true",
+        help="Reward stable catches and replay recorded capture states during transfer.",
+    )
     parser.add_argument("--headless", action="store_true", default=False)
     # wandb
     parser.add_argument("--disable_wandb", action="store_true", default=False)
@@ -188,6 +193,13 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         env_cfg.robustness.one_shot = True
         train_cfg.critic.reward.weights.handstand_rear_touchdown = 1.0
 
+    quiet_catch = getattr(args, "handstand_quiet_catch", False)
+    if quiet_catch:
+        if not transfer:
+            raise ValueError("--handstand-quiet-catch requires --handstand-transfer")
+        env_cfg.robustness.quiet_catch = True
+        train_cfg.critic.reward.weights.handstand_quiet_catch = 1.0
+
     # Apply CLI overrides
     if args.num_envs is not None:
         env_cfg.env.num_envs = args.num_envs
@@ -233,7 +245,7 @@ def setup(args=None, env_cfg=None, train_cfg=None):
         # The PPO runner multiplies even terminal rewards by the control timestep.
         train_cfg.critic.reward.termination_weight.termination = 8.0 / env_cfg.control.ctrl_dt
     task_registry.set_log_dir_name(train_cfg)
-    if one_shot:
+    if one_shot or quiet_catch:
         print(f"Checkpoints will be saved in: {train_cfg.log_dir}", flush=True)
 
     set_seed(env_cfg.seed)

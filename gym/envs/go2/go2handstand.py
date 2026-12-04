@@ -4,9 +4,10 @@ import torch
 
 from gym.envs.go2.go2 import Go2
 from gym.envs.go2.handstand_curriculum import HandstandCurriculum
+from gym.envs.go2.handstand_quiet_catch import HandstandQuietCatch
 
 
-class Go2Handstand(HandstandCurriculum, Go2):
+class Go2Handstand(HandstandQuietCatch, HandstandCurriculum, Go2):
     @property
     def handstand_stage_obs(self):
         return self.handstand_stage.unsqueeze(1) / 2
@@ -17,6 +18,7 @@ class Go2Handstand(HandstandCurriculum, Go2):
         self._lean_time = torch.zeros_like(self.handstand_stage)
         self._kick_time = torch.zeros_like(self.handstand_stage)
         self._init_handstand_curriculum()
+        self._init_quiet_catch()
         robust = getattr(self.cfg, "robustness", None)
         self.robustness_enabled = robust is not None and robust.enabled
         self.four_foot_randomization = self.robustness_enabled and getattr(
@@ -53,9 +55,19 @@ class Go2Handstand(HandstandCurriculum, Go2):
                 self.num_envs, 1, dtype=torch.bool, device=self.device
             )
 
+    def reset_to_handstand(self, reset_mask):
+        super().reset_to_handstand(reset_mask)
+        if self.quiet_catch:
+            self._mix_catch_resets(reset_mask)
+
     def _reset_idx(self, reset_mask):
         self._record_handstand_episodes(reset_mask)
         self._reset_stage[reset_mask] = 0
+        if self.quiet_catch:
+            self._catch_replay[reset_mask] = False
+            self._catch_recorded[reset_mask] = False
+            self._catch_time[reset_mask] = 0
+            self._quiet_catch_reward[reset_mask] = 0
         super()._reset_idx(reset_mask)
         self.handstand_stage[reset_mask] = self._reset_stage[reset_mask]
         self._hold_time[reset_mask] = 0
@@ -65,6 +77,10 @@ class Go2Handstand(HandstandCurriculum, Go2):
         target = self.dof_pos.index_select(
             1, self.actuated_dof_indices
         ) - self.default_dof_pos.index_select(1, self.actuated_dof_indices)
+        if self.quiet_catch:
+            replay = reset_mask & self._catch_replay
+            target[replay] = self._catch_reset_target[replay]
+            self._catch_bonus_paid[reset_mask] = self._catch_replay[reset_mask]
         if self.robustness_enabled:
             standing = reset_mask & (self._reset_stage == 0)
             previous = target.new_tensor(self.cfg.robustness.handoff_previous_target)
@@ -87,6 +103,9 @@ class Go2Handstand(HandstandCurriculum, Go2):
             self._rear_grounded[reset_mask] = True
             self._rear_touchdowns[reset_mask] = 0
             self._rear_touchdown_cost[reset_mask] = 0
+            if self.quiet_catch:
+                self._rear_lifted[reset_mask] = self._catch_replay[reset_mask]
+                self._rear_grounded[reset_mask] = ~self._catch_replay[reset_mask]
         if self.robustness_enabled:
             self._reset_robustness(reset_mask)
 
@@ -310,9 +329,13 @@ class Go2Handstand(HandstandCurriculum, Go2):
     def step(self):
         super().step()
         self._update_handstand_hold()
+        if self.quiet_catch:
+            self._score_quiet_catch()
 
     def _pre_decimation_step(self):
         super()._pre_decimation_step()
+        if self.quiet_catch:
+            self._previous_catch_state.copy_(self._catch_state())
         if self.four_foot_randomization:
             cfg = self.cfg.robustness
             magnitude = cfg.push_delta_v

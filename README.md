@@ -225,6 +225,22 @@ uv run --frozen --extra gpu python -m scripts.train \
   --max_iterations 6000 --run_name transfer --save_interval 100
 ```
 
+For a quiet-catch experiment, add `--handstand-quiet-catch` to the transfer
+command. It adds a continuous reward for low angular rates, low front-foot
+slip and even front-foot loading while the rear feet are clear. The first
+120 ms of continuous quiet support earns an additional one-time bonus on a
+standing-start episode. `--handstand-one-shot` can be combined with this
+profile to penalize rear touchdowns and falls.
+
+The trainer records a pair of states from each qualifying standing-start
+episode, one step before and at first capture. It starts sampling them
+after collecting 16 pairs. About 25% of subsequent resets replay a randomly
+selected state with small velocity perturbations. The remaining resets keep
+the standing-start distribution. Replay episodes are excluded from curriculum
+promotion and do not populate the buffer. The buffer is in memory and refills
+after a resume. Check `catch/catch_pairs_buffered` and
+`catch/catch_replay_resets` in the trainer metrics to confirm replay is active.
+
 Keep the timestamped `logs/go2handstand/` run folder and its `files/` snapshot.
 To continue a compatible four-foot run, append `--resume --load_run <run-folder>
 --checkpoint <iteration>`. In a resume, `--max_iterations` adds to the loaded

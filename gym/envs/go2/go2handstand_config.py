@@ -30,6 +30,7 @@ class Go2HandstandCfg(Go2Cfg):
         enabled = False
         four_foot_only = False
         transfer_enabled = False
+        quiet_catch = False
         hold_before_push_s = 0.5
         friction_range = [0.25, 1.35]
         crouch_thigh_range = [0.56, 0.92]
