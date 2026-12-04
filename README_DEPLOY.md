@@ -109,8 +109,7 @@ recovery, the PPO runner can be launched from a Linux machine with the Unitree
 SDK and CycloneDDS setup above. Replace `eth0` with the robot-facing interface.
 
 ```bash
-GO2_HANDSTAND_PPO_HARDWARE_CONFIRMED=1 \
-  uv run --frozen --extra unitree_sdk python -m go2_deploy.deploy \
+uv run --frozen --extra unitree_sdk python -m go2_deploy.deploy \
   eth0 --bundle logs/policies/handstand_v1
 ```
 

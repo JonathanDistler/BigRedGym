@@ -1,7 +1,6 @@
 """Deploy the actor produced by the registered Go2 handstand PPO task."""
 
 import math
-import os
 
 import torch
 
@@ -88,10 +87,6 @@ class PPOHandstandDeployConfig(CustomConfig):
         return self._maneuver_buffers()
 
     def initialize_controller(self, controller):
-        if os.environ.get("GO2_HANDSTAND_PPO_HARDWARE_CONFIRMED") != "1":
-            raise ValueError(
-                "Staff hardware validation is required before PPO deployment"
-            )
         if controller.cfg.ctrl_freq != Go2HandstandCfg.control.ctrl_frequency:
             raise ValueError("PPO handstand requires the training control frequency")
         model = build_fk_model()

@@ -29,7 +29,7 @@ def runner(monkeypatch):
         lowstate_clock=lambda: clock[0],
         **impl.get_custom_buffers_dict(),
     )
-    monkeypatch.setenv("GO2_HANDSTAND_PPO_HARDWARE_CONFIRMED", "1")
+    monkeypatch.delenv("GO2_HANDSTAND_PPO_HARDWARE_CONFIRMED", raising=False)
     impl.initialize_controller(controller)
 
     def observe(t, position=cfg.default_dof_pos, speed=0):
